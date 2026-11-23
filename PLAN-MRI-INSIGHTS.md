@@ -75,9 +75,19 @@
   Old and new give identical results in 26 scenarios, the suites pass
   349 / 349, and the nine verifiers pass. **Codex review MRI5B CLOSED
   (§12.7):** one P3 (an aborted rehearsal transaction masked the
-  failure), fixed in CT, CV and MRI with regression tests. Next: commit,
-  push, then the pull and the CT and CV rehearsals on prod. Then the
-  `gzip_file.js` await.
+  failure), fixed in CT, CV and MRI with regression tests. **LIVE on
+  prod since 2026-11-23 14:48** (1a659ef; §12.8): the first runs were
+  clean, and both stage rehearsals were OK. **The 3-day watch runs to
+  2026-11-26 14:48** (`mri5b/daily.sh`), then the close-out.
+- **The `gzip_n_save` insert, awaited (§13): AGREED, BUILT, and the Codex
+  review CLOSED 2026-11-23** after four rounds (§13.7–13.10).
+  - The insert is awaited, in its own transaction with 5 s lock and 30 s
+    statement limits. It runs on an archive-only pool (one connection,
+    10 s connect timeout) under a 45 s client deadline. After a timeout,
+    the rest of the run's archives are skipped. The logger call is
+    guarded.
+  - Tests: 13; suites 362 / 362.
+  - **Deploy only after the MRI-5b close-out,** then a 3-day watch.
 - MRI-2's first prod write only after
   009, C1-MRI and C2-MRI (§7.5).
 - **Found while building MRI-1 (§6.4): the CT verifiers are not
@@ -2830,3 +2840,371 @@ directly, and the test passes here.
   The live paths (`run_stage`, the wrappers) are unchanged by the fix.
 - **Next (§12.5 step 3):** commit (ask), push (ask), then the pull and
   the two stage rehearsals on prod.
+
+### 12.8 Deploy (2026-11-23)
+
+Times are UTC. The user ran every prod command; Claude checked read-only.
+
+- **Pushed** `dev`, `staging` and `prod` at 1a659ef, at the user's word.
+  **The user pulled on prod at about 14:37** (`git log`: 1a659ef). Before
+  that, the 2227004 change (63e25fc) was pulled at about 13:50; its first
+  run, `GE_MRI` 14:18, had no unreviewed code.
+- **The first runs on the shared wrapper, 14:48, clean**
+  (`mri5b/after_pull_1448_*.log`):
+  - **`GE_CT` and `GE_CV`:** the stage events and their note fields are
+    identical to the 14:18 runs (the old wrappers): INFO extract, derive,
+    findings, summary, tag `DETAILS`.
+  - **`GE_CT`:** 347 rows, stage 13.7 s; ingest 0 ERROR, 743 INFO, 197
+    WARN.
+  - **`GE_CV`:** 4 rows, stage 10.0 s; ingest 0 ERROR, 69 INFO, 10 WARN.
+    Derive took 8.0 s of it, the code-label rebuild that runs whenever a
+    run has rows (6.5–9.2 s in CV-5's runs with rows). This was CV's
+    first run with rows since 11-22.
+  - **`GE_MRI`:** 47 rows, stage 14.3 s.
+  - The monitor: every slot present, 0 not clean, 0 stage WARN; all
+    three kinds have their watermarks equal at the source max; no insight
+    session left.
+- **The stage rehearsals,** run by the user on prod after the 14:48 runs
+  (14:53 to about 15:01). Both started with no pending rows, so each
+  rehearsed 2 runs (the typical run, with 0 rows, and the daily or
+  no-rows run). The path with rows had run live at 14:48 on the new code.
+  - **CT:** overall OK, rolled back, 377.2 s.
+    - Both runs ok, the watermarks equal.
+    - `verify` 625 cells, all equal; `verify-derive` all PASS;
+      `verify-findings` 117 = 117.
+    - Derive touched = a full rebuild of 34 systems; findings default =
+      replay; drift 0.
+    - The watermarks are unchanged after the rollback.
+  - **CV:** overall OK, rolled back, 10.5 s.
+    - `verify` 17 cells; `verify-derive` ok; `verify-findings` 13 = 13.
+    - Touched = full (2 systems), default = replay; CT rows unchanged.
+    - The watermarks are unchanged after the rollback.
+- **The 3-day watch** (§12.3 Q3): from the first runs on the new code,
+  **2026-11-23 14:48, to 2026-11-26 14:48 UTC.**
+  - `~/cv_d3b_evidence/mri/mri5b/daily/MOVED_AT` holds `2026-11-23
+    14:37`.
+  - `mri5b/daily.sh` runs from the user's crontab at 21:25: the 3-stage
+    monitor (plain and gzipped logs, every slot) and the nine verifiers,
+    read-only. It writes one line a day to `mri5b/daily/STATUS`, and
+    stops by itself after 11-27.
+  - A dry run in a scratch directory (the 14:18 and 14:48 slots) was OK.
+  - The close-out is against §12.4, after the 11-26 21:25 STATUS line.
+
+## 13. The `gzip_n_save` insert, awaited (AGREED 2026-11-23)
+
+A fix to the ingest shared by GE CT, CV and MRI, found in review MRI5-HOOK
+(§11.9): `tooling/gzip_file.js` doesn't await its `log.saved_files`
+insert. It is its own change, with its own review and watch.
+
+### 13.1 Evidence (read-only, 2026-11-23)
+
+- **The code:**
+  - `insert_buffer` calls `db.none(INSERT INTO log.saved_files ...)`
+    without `await` or `return`, inside a `try/catch` that therefore
+    catches nothing from the insert.
+  - `compress_file` catches a gzip error, prints it, and returns
+    `undefined`, and the insert then goes ahead without a buffer.
+  - `gzip_n_save` (awaited per file by `jobs/CT`, `jobs/CV` and
+    `jobs/MRI` `index.js`) has its own `catch`, which logs an ERROR event
+    and lets the loop go on. Neither failure ever reaches it.
+- **Why it matters: Node 16.20.2.** An unhandled rejection ends the
+  process by default. `index.js` installs no handler, and the pool
+  (`utils/db/pg-pool.js`, pg-promise) has none either. So a failed
+  `log.saved_files` insert would end the whole ingest process at once:
+  - the systems not yet processed are skipped (their Redis offsets don't
+    move, so the next run catches up);
+  - the insight stage doesn't run;
+  - **the run log is never written.**
+
+  Nothing calls `process.exit`, so a pending insert finishes before a
+  normal exit. Only the failure case loses anything.
+- **It has not happened:** a scan of every 30-minute slot from
+  2026-09-01 to 2026-11-23 15:15 (`~/cv_d3b_evidence/gzipfix/slots_scan.js`,
+  plain and gzipped logs) found 4,014 runs of each of `GE_CT`, `GE_CV` and
+  `GE_MRI`. That is every slot, with 0 missing and 0 unreadable logs.
+- **The inserts per run** (the last 2 hours, `saved_files_size.log`):
+  - `GE_CT`: 91 files, 154 KB on average, about 14 MB in all;
+  - `GE_MRI`: 6 files, 1.3 MB on average, up to 5.0 MB;
+  - `GE_CV`: 2 files, 44 KB.
+  - Today the inserts overlap the rest of the run, and the process waits
+    for them before it exits.
+
+### 13.2 Design (agreed)
+
+1. `insert_buffer` awaits the insert, with no `try/catch` of its own.
+   `gzip_n_save` then returns once the row is written, and an insert
+   error reaches `gzip_n_save`'s catch: an ERROR event `gzip_n_save` with
+   `{ job_id, file_path }`, and the loop goes on to the next system.
+2. `compress_file` returns the gzip promise, with no `try/catch`. A gzip
+   error reaches the same catch, and nothing is inserted (no row without
+   a buffer).
+3. Unchanged: the "File Not Present" WARN, the INSERT statement and its
+   parameters, the callers, and the pool.
+4. **Expected effect:**
+   - CT's 91 inserts now run one after another inside the run, so the
+     logged `GE_CT` run time grows by a few seconds. The process's real
+     end moves little, since it already waited for them.
+   - The CT stage starts after the inserts. Today it starts while they
+     may still be pending.
+   - The run-log counts are unchanged (no new INFO or WARN), unless an
+     insert fails: that is now an ERROR event instead of a lost process.
+
+### 13.3 Questions and answers (AGREED 2026-11-23)
+
+1. **Scope: the await and the gzip errors (recommended), or the await
+   only?** The user took the recommendation: both. They are the same
+   three small functions.
+2. **When to deploy? Recommended: after the MRI-5b close-out (11-26),**
+   so each window has one cause. **Agreed.** It is built, tested and
+   reviewed now, and committed after the review; it is pushed only after
+   that close-out.
+3. **The watch: 5 days (the standing rule, recommended) or 3?** **The
+   user's answer: 3 days,** an exception for this window only, as for
+   MRI-5b.
+
+### 13.4 Exit criteria
+
+- The new test (`test/gzip_file.test.js`) passes, and fails the old code;
+  every suite passes; the Codex review closes.
+- **3 consecutive days of clean runs** for `GE_CT`, `GE_CV` and `GE_MRI`
+  (the `mri5b` monitor): every slot present, 0 ingest ERROR, the ingest
+  INFO and WARN counts within their baselines, every stage clean.
+- `log.saved_files` keeps receiving every file: `GE_CT` 91, `GE_MRI` 6
+  and `GE_CV` 2 per run, as before.
+- The run times are measured against before: `GE_CT` is expected a few
+  seconds longer.
+
+### 13.5 Build order and checkpoints
+
+1. The fix and its test (§13.2), every suite, and the Codex handoff
+   `REVIEW-GZIP-AWAIT-HANDOFF.md`.
+2. After the review closes: commit (I ask). **No push before the MRI-5b
+   close-out.**
+3. After the MRI-5b close-out: push (I ask); you pull on prod, avoiding
+   :18 / :48; I check the next runs and `log.saved_files`.
+4. 3 days of monitoring, then the close-out against §13.4.
+
+### 13.6 Build (2026-11-23), uncommitted
+
+- `tooling/gzip_file.js`: `compress_file` and `insert_buffer` as §13.2
+  (13 lines out, 12 in, with comments).
+- `test/gzip_file.test.js` (new, DB-free; the pool and the logger are
+  stubbed through `Module._load`), 4 tests:
+  - the insert is awaited, with the gzipped file and the same INSERT and
+    parameters;
+  - a failed insert is an ERROR event of `gzip_n_save` and not an
+    unhandled rejection, and `gzip_n_save` resolves;
+  - a gzip failure is an ERROR event, and nothing is inserted;
+  - a missing file gives the usual WARN, and nothing is inserted.
+- **On the old `gzip_file.js`** (a scratch copy), the first three fail:
+  the insert isn't awaited, the rejection escapes, and the gzip failure
+  still inserts. The fourth, unchanged behaviour, passes on both.
+- **Suites: 353 / 353 in 26 files** (349 + the 4 new); `git diff --check`
+  clean. The Codex handoff: `REVIEW-GZIP-AWAIT-HANDOFF.md`, awaiting
+  `REVIEW-GZIP-AWAIT-CODEX.md`.
+
+### 13.7 Codex review GZIP-AWAIT (2026-11-23): `REVIEW-GZIP-AWAIT-CODEX.md`
+
+**One P2 and one P3, both fixed; the design is extended (the user chose
+the recommendation for P2).** The reviewer:
+- probed with no database: synchronous and delayed insert errors, gzip
+  errors and file-read errors, each one ERROR and no unhandled rejection;
+- confirmed that the parsed-data writes and the Redis offsets come before
+  the archive, and that no in-repo reader of `log.saved_files` relied on
+  background inserts or null buffers;
+- ran the suites: all passed except the MRI fresh-process test, because
+  `spawnSync` returns `EPERM` in their sandbox (as in §12.7).
+
+- **P2: an awaited insert with no bound can stall a whole run.**
+  - The ingest pool (`utils/db/pg-pool.js`) sets no statement, lock or
+    connection timeout.
+  - If another session held a conflicting lock on `log.saved_files`
+    across a slot, the first awaited archive insert would wait without
+    end, and so would every later system, the insight stage and the
+    run-log write.
+  - Before, a stuck insert floated and the run still finished. The
+    reviewer reproduced it for all three callers with fakes.
+  - **Fix:**
+    - Each archive insert runs in its own transaction, with `SET LOCAL
+      lock_timeout = '5s'; SET LOCAL statement_timeout = '30s'`. Only
+      that transaction gets the limits; the pool and the other ingest
+      queries are unchanged, and `utils/` is gitignored anyway.
+    - A lock or statement timeout (SQLSTATE `55P03` / `57014`) is an
+      ERROR for that file. Every later archive in the same process (one
+      cron run) is then skipped with an ERROR of its own ("not archived:
+      ... hit its lock_timeout (5s) ..."), with no database call. A
+      locked or stalled table therefore costs a run at most one timeout.
+    - Other insert errors don't stop later archives. The next run
+      archives again.
+    - The cost: a BEGIN, a SET and a COMMIT round trip per insert.
+    - Connection acquisition is not bounded separately. The callers'
+      loops are serial, so archive inserts no longer pile up on the pool;
+      every other ingest query has the same exposure.
+- **P3: a failing logger could still let an archive failure escape.** If
+  `addLogEvent` rejected inside `gzip_n_save`'s catch, `gzip_n_save`
+  rejected, and the caller skipped its remaining files.
+  - **Fix:** the ERROR log in the catch is guarded. `gzip_n_save` always
+    resolves.
+  - **Not changed:** the root `index.js` error path, which awaits the
+    logger too (an inherited, separate weakness; the logger appends to an
+    in-memory array). It is noted for a later change.
+- **Tests** (`test/gzip_file.test.js`, now 7):
+  - the insert in its own transaction with both `SET LOCAL` limits;
+  - a non-timeout error that doesn't stop the next file;
+  - a lock timeout and a statement timeout, each followed by skipped
+    archives with no database call. A missing file is still the usual
+    WARN, and a fresh process archives again.
+  - a rejecting logger, with `gzip_n_save` still resolving.
+
+  On the first-round code (a scratch copy), the timeout and logger tests
+  fail; the gzip and missing-file tests pass on both.
+- **Suites: 356 / 356 in 26 files** (349 + 7); `git diff --check` clean.
+
+### 13.8 Codex review GZIP-AWAIT round 2 (2026-11-23): P2 and P3, both fixed
+
+The round-1 logger fix holds. The reviewer probed with the installed
+pg-promise 11.13.0 machinery and a fake pool and client:
+- the multi-statement `SET LOCAL` is accepted by `none`;
+- ordinary timeouts keep their codes through a successful rollback;
+- timeouts in BEGIN or COMMIT stop later archives;
+- `SET LOCAL` doesn't outlive its transaction;
+- the callers are serial.
+
+Their suites: all passed except the MRI fresh-process test (`EPERM` in
+their sandbox, as before).
+
+- **P2: a reply that never comes still stalls the run.**
+  - The server limits can't end a client's wait. If the network silently
+    stops delivering a reply (to BEGIN, SET, INSERT, COMMIT or ROLLBACK)
+    without closing the socket, `db.tx` never settles.
+  - The ingest pool sets no client `query_timeout`, which every other
+    ingest query also lacks.
+  - **The user chose the client deadline** (the recommendation; the
+    alternative was to accept it as the same exposure as every other
+    ingest query).
+  - **Fix:**
+    - Each archive takes its own connection from the pool (`db.connect()`)
+      and runs its transaction there.
+    - A 45 s client deadline (above the 30 s statement limit, so a server
+      timeout is reported first) covers acquiring the connection, then
+      BEGIN, SET, INSERT and COMMIT or ROLLBACK.
+    - At the deadline, the connection is killed (`done(true)`, as the
+      reviewed stage wrapper does), an ERROR is logged, and later
+      archives stop for the run.
+    - A connection that arrives after the deadline is killed without use.
+    - A COMMIT whose reply never came has an unknown outcome, and it is
+      never retried.
+    - The killed transaction's later rejection is handled. A run now loses
+      at most 45 s to the archive, once.
+- **P3: a failing ROLLBACK hides the timeout.** pg-promise returns the
+  ROLLBACK's error instead of the callback's (`task.js:287`). So a timeout
+  followed by a rollback failure didn't stop archives, and the ERROR lost
+  the timeout.
+  - **Fix:** a timeout inside the transaction is recorded, and archives
+    are stopped, before pg-promise's ROLLBACK. If the rollback then fails,
+    the ERROR carries both ("...timeout; the rollback then failed: ...")
+    with the timeout's code. The outer check still covers BEGIN and
+    COMMIT timeouts.
+- **Tests** (`test/gzip_file.test.js`, now 12). The fake connection can
+  withhold any reply until it is killed, and its ROLLBACK can fail with
+  another error, as pg-promise's does. They cover:
+  - the call sequence (connect, BEGIN, SET, INSERT, COMMIT, release);
+  - a non-timeout error (ROLLBACK, release, and the next file archived);
+  - both server timeouts with the skip;
+  - P3: an INSERT timeout and then a failing ROLLBACK, which stops
+    archives with the combined message;
+  - P2: no reply to BEGIN, INSERT or COMMIT, each bounded by the deadline
+    and killed, never released, with an ERROR and the skip;
+  - no connection from the pool, where the late connection is killed
+    without a BEGIN;
+  - gzip failure, the rejecting logger, and the missing file.
+- **On the round-2 code** (a scratch copy, the stub's `db.tx` routed to
+  the same fake connection):
+  - the P3 test fails;
+  - the first deadline test never returns (the bug itself), and Node 16's
+    runner then cancels the rest;
+  - the first four fail on the call sequence (round 2 took no connection
+    of its own).
+- **Suites: 361 / 361 in 26 files** (349 + 12); `git diff --check` clean.
+
+### 13.9 Codex review GZIP-AWAIT round 3 (2026-11-23): one P2, fixed
+
+The reviewer confirmed the round-2 fixes. They used the installed
+pg-promise, the real pg-pool, and fake clients or transports:
+- a deadline during BEGIN, SET, INSERT, COMMIT or ROLLBACK removes the
+  acquired client exactly once, and the next ingest query gets a fresh
+  client;
+- the race probes (completion before or after the timer, and both
+  orderings in the same turn) give exactly one release or kill;
+- a late COMMIT is not retried;
+- `57014` followed by a failing ROLLBACK keeps the timeout and stops
+  archives.
+
+Their suites: all passed except the MRI fresh-process test (`EPERM` in
+their sandbox).
+
+- **P2: a connection whose setup never finishes is not closed.**
+  - If TCP connects but the SSL or authentication reply never comes,
+    `db.connect()` never settles. The deadline ended the archive, but the
+    connecting client stayed in the ingest pool with its socket open.
+  - The ingest pool sets no `connectionTimeoutMillis`, so only the pool
+    can cut a client in setup. The open client held a pool slot and
+    could keep the ingest process alive after its run log.
+  - The deadline ERROR also wrongly said "connection closed".
+  - Proven with the real pg-pool and Client over a synthetic transport.
+- **Fix: the archive's own small pool.**
+  - It is made on first use from the ingest pool's connection settings
+    (`db.$cn`, with `db.$config.pgp`) plus `max: 1`,
+    `connectionTimeoutMillis: 10000` and `allowExitOnIdle: true`.
+  - At the connect timeout, pg-pool destroys the connecting client's
+    socket and drops it (pg-pool 3.8.0 `newClient`).
+  - The idle archive connection never keeps the process alive. The
+    shared ingest pool is not changed.
+  - Any failure to get a connection stops later archives for the run.
+    The deadline message now says "no connection had been acquired" when
+    that is so.
+  - The cost: one more database connection per ingest process while it
+    archives.
+- **Tests** (now 13):
+  - the archive pool's options, and that it is made once per process;
+  - the stub-pool deadline test with the corrected message;
+  - **a new test with the real pg-promise and pg-pool and a client whose
+    setup never finishes:**
+    - the pool's connect timeout destroys its socket, well before the
+      client deadline;
+    - one ERROR is logged, and the next archive makes no new connection
+      attempt ("not archived: no connection ...");
+    - nothing is unhandled.
+
+    On the round-3 acquisition (the shared ingest pool), this test fails:
+    it waits for the full client deadline instead.
+- **Suites: 362 / 362 in 26 files** (349 + 13); `git diff --check` clean.
+
+### 13.10 Codex review GZIP-AWAIT round 4 (closed 2026-11-23): no finding
+
+**The review is closed: rounds 1–4, every finding fixed.** Round 4 (the
+archive pool only) found nothing. The reviewer confirmed:
+- **Isolation:** the archive pool is lazy and cached, a separate
+  pool, and the ingest pool is not reconfigured.
+- **Nothing printed:** no warning, event or error path prints `$cn` or
+  the pool config. A probe with synthetic markers found none in the
+  output.
+- **Setup cleanup:** with the real pg-promise, pg-pool and pg Client
+  over a transport that never answered the SSL request, the connect
+  timeout destroyed the transport, removed the client and the pending
+  acquisition, logged one ERROR, and prevented a second attempt.
+- **Process lifetime:** the idle archive client and its timer are
+  unreferenced, while an in-flight archive keeps its connection and the
+  deadline timer.
+- **The policy:** stopping archives on any acquisition failure matches
+  the agreed policy.
+
+**The connection budget** (read-only, 18:14 UTC,
+`~/cv_d3b_evidence/gzipfix/conn_budget.log`): `max_connections` 1718 (10
+reserved for superusers), 7 client connections in use, and no per-role
+limit on the ingest role. The change adds at most one connection per
+ingest process. By the code's ceilings that is 10 ingest + 1 archive + 2
+insight per process, 39 across the three.
+
+**Next (§13.5):** commit (ask). No push before the MRI-5b close-out
+(11-26); then push, the pull on prod, and a 3-day watch.

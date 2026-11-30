@@ -128,7 +128,8 @@ test("001-008 are unchanged: the checksums applied on prod (insight.schema_migra
     assert.strictEqual(sha(base + ".down.sql"), down, base + " down");
   }
   const versions = fs.readdirSync(dir).filter((f) => /^\d{3}_.*\.sql$/.test(f) && !f.endsWith(".down.sql")).map((f) => f.slice(0, 3)).sort();
-  assert.deepStrictEqual(versions, ["001", "002", "003", "004", "005", "006", "007", "008", "009"], "009 is the only new migration");
+  // 009 was the only new migration when it was written; later ones are pinned by their own tests (m010.test.js)
+  assert.deepStrictEqual(versions.filter((v) => v <= "009"), ["001", "002", "003", "004", "005", "006", "007", "008", "009"], "009 is the only new migration");
 });
 
 test("runner scope is unchanged by MRI: insight.* allowed, api.ge_mri_* still refused (views come with MRI-6)", () => {

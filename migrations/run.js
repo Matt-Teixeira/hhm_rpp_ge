@@ -43,6 +43,7 @@ require("dotenv").config({ path: path.join(REPO, ".env") });
 const pgp = require("pg-promise")({ noWarnings: true });
 const { scanSql } = require("./lib/sqlscan");
 const cat = require("./lib/catalog");
+const { philips_gate } = require("./lib/philips_gate");
 
 const MIG_DIR = __dirname;
 const ADVISORY_KEY = "insight_schema_migrations";
@@ -255,6 +256,9 @@ async function main() {
       return 0;
     }
     out(`    plan: ${[...ups.map((m) => `up ${m.version}`), ...downs.map((m) => `down ${m.version}`)].join(" -> ")}`);
+    // C1-Philips first (lib/philips_gate.js): 010's pcv.* catalog rows need CT's positive catalog scope.
+    const gate = philips_gate(ups);
+    if (gate) throw fail(gate);
 
     // expected-state object checks (against the current committed state)
     const missing = [], present = [];

@@ -278,10 +278,15 @@ test("C1-MRI: every real MRI catalog row is one the CT verifiers' filters leave 
   const { mri_catalog_rows: mri_finding_rows } = require("../findings/rules");
   const { catalog_rows: ct_finding_rows } = require("../../findings/rules");
   const { catalog_rows: ct_metric_rows } = require("../../rules/engine");
-  // as SQL receives them: LIKE 'mri.%' ('.' literal, no '_'), and a plain 4-character prefix test; no backslash
-  for (const s of [FACTS_CATALOG_SQL, INVARIANTS_SQL]) assert.match(s, /metric_key NOT LIKE 'mri\.%'/);
-  assert.ok(FINDINGS_CATALOG_SQL.includes("left(finding_key, 4) <> 'mri_'"));
+  // C1-Philips (hhm_rpp_philips PLAN-PHILIPS-CV-INSIGHTS.md §8.3): CT selects its own key families positively
+  // (insight/ct_scope.js); no backslash
+  const { CT_METRIC_FAMILIES, CT_FINDING_FAMILIES, metric_family, finding_family } = require("../../ct_scope");
+  for (const s of [FACTS_CATALOG_SQL, INVARIANTS_SQL]) assert.match(s, /split_part\(metric_key, '\.', 1\) = ANY\(\$\d\)/);
+  assert.ok(FINDINGS_CATALOG_SQL.includes("split_part(finding_key, '_', 1) = ANY($1)"));
   for (const s of [FACTS_CATALOG_SQL, INVARIANTS_SQL, FINDINGS_CATALOG_SQL]) assert.ok(!s.includes("\\"));
+  // every real MRI row is outside CT's scope
+  assert.ok(mri_catalog_rows().every((r) => !CT_METRIC_FAMILIES.includes(metric_family(r.metric_key))));
+  assert.ok(mri_finding_rows().every((r) => !CT_FINDING_FAMILIES.includes(finding_family(r.finding_key))));
   assert.ok(mri_catalog_rows().length === 23 && mri_catalog_rows().every((r) => r.metric_key.startsWith("mri.")));
   assert.ok(mri_finding_rows().length === 11 && mri_finding_rows().every((r) => r.finding_key.slice(0, 4) === "mri_"));
   const ct_metric = [...ct_metric_rows(require("../../rules/ge_ct").rules), ...ct_metric_rows(require("../../rules/ge_ct_derived").derived_rules)];

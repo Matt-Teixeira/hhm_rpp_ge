@@ -45,6 +45,7 @@ const { load_inputs } = require("./load");
 const { build_context, dnum, dstr } = require("./context");
 const { replay_system } = require("./state");
 const { finding_rules, catalog_rows } = require("./rules");
+const { CT_FINDING_FAMILIES, finding_scope } = require("../ct_scope");
 const { run_verify } = require("./verify");
 const { clear_findings_pending, fleet_today_of, daily_pass_due } = require("../pending");
 
@@ -110,7 +111,9 @@ async function preflight(t) {
 
 async function sync_catalog(t) {
   const n = (await t.result(pgp.helpers.insert(catalog_rows(), CATALOG_CS) + CATALOG_SUFFIX)).rowCount;
-  const extra = (await t.any("SELECT finding_key FROM insight.finding_catalog WHERE finding_key <> ALL($1)", [finding_rules.map((r) => r.key)]))
+  // log only: CT-family rows the registry doesn't have (other modalities' rows are not CT's; C1-Philips, ct_scope.js)
+  const extra = (await t.any(`SELECT finding_key FROM insight.finding_catalog WHERE ${finding_scope("$2")} AND finding_key <> ALL($1)`,
+    [finding_rules.map((r) => r.key), CT_FINDING_FAMILIES]))
     .map((r) => r.finding_key);
   return { changed: n, extra };
 }

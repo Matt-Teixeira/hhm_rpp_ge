@@ -7,19 +7,22 @@
 //   1. findings: every row of insight.findings (source ge_ct) equals the row
 //      re-derived by the independent SQL (findings/verify_sql.js), field by
 //      field; none missing, none extra.
-//   2. catalog: insight.finding_catalog (CT rows: GE CV's cv_* and GE MRI's
-//      mri_* rows share the table and are left out) equals the registry.
+//   2. catalog: insight.finding_catalog (CT rows: CT's own key families,
+//      ct_scope.js; other modalities' rows share the table) equals the registry.
 //   3. invariants: rule_version = registry; an open finding's data_through is
 //      its system's last data day; resolved_at > opened_at; no unknown keys.
 const { FINDINGS_SQL } = require("./verify_sql");
 const { finding_rules, catalog_rows } = require("./rules");
+const { CT_FINDING_FAMILIES, finding_scope } = require("../ct_scope");
 
 // C1 (PLAN-CV-INSIGHTS.md §7.4): "catalog = registry" ignores cv_* rows; the GE CV --apply interlock reads this.
 const CV_AWARE = true;
 // C1-MRI (PLAN-MRI-INSIGHTS.md §10): ... and mri_* rows; the GE MRI --apply interlock reads this.
 const MRI_AWARE = true;
-// Plain prefix tests, not LIKE 'cv\_%': the backslash escape depends on standard_conforming_strings (review CV-C1 P2).
-const CATALOG_SQL = "SELECT finding_key, label, description, category, default_severity, rule_version, customer_visible FROM insight.finding_catalog WHERE left(finding_key, 3) <> 'cv_' AND left(finding_key, 4) <> 'mri_'";
+// C1-Philips (hhm_rpp_philips PLAN-PHILIPS-CV-INSIGHTS.md §8.3): ... and every other modality's (pcv_*, pct_*, any future
+// prefix): CT's own key families only. No LIKE, no backslash (review CV-C1 P2).
+const PHILIPS_AWARE = true;
+const CATALOG_SQL = `SELECT finding_key, label, description, category, default_severity, rule_version, customer_visible FROM insight.finding_catalog WHERE ${finding_scope("$1")}`;
 
 const iso = (t) => (t === null || t === undefined ? null : new Date(t).toISOString());
 const num_eq = (a, b) => (a === null || a === undefined ? b === null || b === undefined : b !== null && b !== undefined && Math.abs(Number(a) - Number(b)) < 1e-6);
@@ -126,7 +129,7 @@ async function run_verify(t, { today, as_of_by_system = {}, log = console.log, r
   });
 
   await check("catalog = registry", async () => {
-    const cat = await t.any(CATALOG_SQL);
+    const cat = await t.any(CATALOG_SQL, [CT_FINDING_FAMILIES]);
     const want = new Map(catalog_rows().map((r) => [r.finding_key, JSON.stringify(r)]));
     const have = new Map(cat.map((r) => [r.finding_key, JSON.stringify({ finding_key: r.finding_key, label: r.label, description: r.description,
       category: r.category, default_severity: r.default_severity, rule_version: r.rule_version, customer_visible: r.customer_visible })]));
@@ -141,4 +144,4 @@ async function run_verify(t, { today, as_of_by_system = {}, log = console.log, r
   return { ok: results.every((r) => r.ok), results };
 }
 
-module.exports = { run_verify, compare_findings, invariants, STORED_SQL, CATALOG_SQL, CV_AWARE, MRI_AWARE };
+module.exports = { run_verify, compare_findings, invariants, STORED_SQL, CATALOG_SQL, CV_AWARE, MRI_AWARE, PHILIPS_AWARE };

@@ -183,11 +183,15 @@ test("C1: every CV catalog row is one the CT verifiers' filters leave out (and n
   const { cv_catalog_rows: cv_finding_rows } = require("../findings/rules");
   const { catalog_rows: ct_finding_rows } = require("../../findings/rules");
   const { catalog_rows: ct_metric_rows } = require("../../rules/engine");
-  // the filters as SQL receives them: LIKE 'cv.%' ('.' is literal) and a plain prefix test for cv_;
-  // no backslash, so nothing depends on standard_conforming_strings (review CV-C1 P2)
-  for (const s of [FACTS_CATALOG_SQL, INVARIANTS_SQL]) assert.match(s, /metric_key NOT LIKE 'cv\.%'/);
-  assert.ok(FINDINGS_CATALOG_SQL.includes("left(finding_key, 3) <> 'cv_'"));
+  // C1-Philips (hhm_rpp_philips PLAN-PHILIPS-CV-INSIGHTS.md §8.3): CT selects its own key families
+  // positively (insight/ct_scope.js); no backslash, so nothing depends on standard_conforming_strings (review CV-C1 P2)
+  const { CT_METRIC_FAMILIES, CT_FINDING_FAMILIES, metric_family, finding_family } = require("../../ct_scope");
+  for (const s of [FACTS_CATALOG_SQL, INVARIANTS_SQL]) assert.match(s, /split_part\(metric_key, '\.', 1\) = ANY\(\$\d\)/);
+  assert.ok(FINDINGS_CATALOG_SQL.includes("split_part(finding_key, '_', 1) = ANY($1)"));
   for (const s of [FACTS_CATALOG_SQL, INVARIANTS_SQL, FINDINGS_CATALOG_SQL]) assert.ok(!s.includes("\\"));
+  // every real CV row is outside CT's scope
+  assert.ok(cv_catalog_rows().every((r) => !CT_METRIC_FAMILIES.includes(metric_family(r.metric_key))));
+  assert.ok(cv_finding_rows().every((r) => !CT_FINDING_FAMILIES.includes(finding_family(r.finding_key))));
   const metric_cv = (k) => k.startsWith("cv.");
   const finding_cv = (k) => k.startsWith("cv_");
   assert.ok(cv_catalog_rows().every((r) => metric_cv(r.metric_key)));

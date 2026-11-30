@@ -12,6 +12,7 @@ const { BOOTS_SQL, RESETS_SQL } = require("./verify_sql");
 const { rules } = require("../rules/ge_ct");
 const { derived_rules, DERIVED_KEYS } = require("../rules/ge_ct_derived");
 const { MAX_OFFSET_H } = require("./daily");
+const { CT_METRIC_FAMILIES, metric_scope } = require("../ct_scope");
 
 // §13.1 / §13.3 acceptance (as of 2026-11-04): reset day is the UTC date of
 // the reset reading, as in the §13.1 table.
@@ -274,14 +275,16 @@ async function check_clock(db) {
 const CV_AWARE = true;
 // C1-MRI (PLAN-MRI-INSIGHTS.md §10): ... and not GE MRI's mri.* rows either.
 const MRI_AWARE = true;
+// C1-Philips (hhm_rpp_philips PLAN-PHILIPS-CV-INSIGHTS.md §8.3): ... nor any other modality's: CT's own key families only.
+const PHILIPS_AWARE = true;
 const INVARIANTS_SQL = `SELECT
       (SELECT count(*) FROM insight.ge_ct_facts f
         WHERE abs(extract(epoch FROM f.host_datetime - (f.host_local AT TIME ZONE 'UTC'))) > $1 * 3600)::int AS offset_breaks,
-      (SELECT count(*) FROM insight.metric_catalog WHERE metric_key NOT LIKE 'cv.%' AND metric_key NOT LIKE 'mri.%')::int AS catalog,
+      (SELECT count(*) FROM insight.metric_catalog WHERE ${metric_scope("$3")})::int AS catalog,
       (SELECT count(*) FROM insight.metric_catalog WHERE metric_key = ANY($2))::int AS derived_in_catalog`;
 
 async function check_invariants(db) {
-  const r = await db.one(INVARIANTS_SQL, [MAX_OFFSET_H, DERIVED_KEYS]);
+  const r = await db.one(INVARIANTS_SQL, [MAX_OFFSET_H, DERIVED_KEYS, CT_METRIC_FAMILIES]);
   const expectCat = rules.length + derived_rules.length;
   const ok = r.offset_breaks === 0 && r.catalog === expectCat && r.derived_in_catalog === derived_rules.length;
   return { name: "invariants", ok, lines: [
@@ -306,4 +309,4 @@ async function run_verify(db, log = console.log) {
 }
 
 module.exports = { run_verify, check_invariants, EXPECTED_REPLACEMENTS, REPLACEMENTS_13_1, REPLACEMENTS_REVIEWED, EXPECTED_CLOCK_AHEAD,
-  RESTART_LOOP, DAILY_DIFF_SQL, EXAMS_DIFF_SQL, INVARIANTS_SQL, CV_AWARE, MRI_AWARE };
+  RESTART_LOOP, DAILY_DIFF_SQL, EXAMS_DIFF_SQL, INVARIANTS_SQL, CV_AWARE, MRI_AWARE, PHILIPS_AWARE };

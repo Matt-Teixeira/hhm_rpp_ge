@@ -59,6 +59,7 @@ WHERE t.typtype IN ('e', 'd', 'r', 'm')
 function inScope(row) {
   if (row.schema === "insight") return true;
   if (row.schema === "api" && row.name && /^ge_c[tv]_/.test(row.name)) return true; // api.ge_ct_* (CT), api.ge_cv_* (CV, 007)
+  if (row.schema === "api" && row.name && /^philips_cv_/.test(row.name)) return true; // api.philips_cv_* (Philips CV viewer, 011)
   return false;
 }
 

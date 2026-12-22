@@ -35,9 +35,12 @@ remains the named rollback handle).
 | `GE_MRI` | GE, modality `MRI`, run_group 1, process_log | **live** — same cadence |
 
 Baseline (2026-12-22 05:20–16:50 UTC, release `49555c3`, 24 runs per family,
-all success): warns+errors per run ≈ **108 (CT, 105–109) / 2 (CV) / 20 (MRI,
+all success): warns+errors per run ≈ **108 (CT, 105–109) / 0 (CV) / 20 (MRI,
 18–21)**. Judge health against this band, by family — not by whether warnings
-exist. CT's are file-not-present / no-delta / archive-file-missing WARNs. (The
+exist. CT's are file-not-present / no-delta / archive-file-missing WARNs. CV
+was 2 on `49555c3` (getFileData "No new file data. Delta: 0" on SME02412 and
+SME08640); since `f67ae2b` (17:20 UTC) the CV-1b sysError parser reports that
+case as INFO `ge_cv_sys_error: read` `reason: no_new_data`, so CV is 0. (The
 2026-08-26 migration baseline was 52 / 2 / 16.5 — history, not today's band.)
 
 Incremental mechanism: Redis key `<SME>.<file_name>` holds the last seen

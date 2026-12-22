@@ -203,6 +203,32 @@ test("create_insight_writer: the verifier is never shown, the password is never 
   assert.match(src, /scramVerifier\(password\)/);
 });
 
+test("create_insight_writer .env: template's empty lines are filled in place, values refuse", () => {
+  const { envWithLogin } = require("../maintenance/create_insight_writer");
+  const now = new Date("2026-12-22T20:00:00Z");
+  const example = fs.readFileSync(path.join(__dirname, "..", ".env.example"), "utf8");
+  const r = envWithLogin(example, "pw123", now);
+  assert.strictEqual(r.how, "filled in place");
+  assert.strictEqual(r.text.split("\n").length, example.split("\n").length + 1, "one stamp line added, nothing appended");
+  assert.match(r.text, /^# insight pipeline login \(written 2026-12-22T20:00:00\.000Z.*\nINSIGHT_PG_USER="insight_writer"\nINSIGHT_PG_PW="pw123"$/m);
+  assert.doesNotMatch(r.text, /^INSIGHT_PG_(USER|PW)=\s/m);
+  // no keys at all: appended, as before
+  const a = envWithLogin("PGUSER=x", "pw", now);
+  assert.strictEqual(a.how, "appended");
+  assert.match(a.text, /^PGUSER=x\n\n# insight pipeline login .*\nINSIGHT_PG_USER="insight_writer"\nINSIGHT_PG_PW="pw"\n$/);
+  assert.strictEqual(envWithLogin("", "pw", now).text.startsWith("# insight"), true);
+  // one empty, one absent
+  const m = envWithLogin("A=1\nINSIGHT_PG_PW=''   # x\n", "pw", now);
+  assert.strictEqual(m.how, "INSIGHT_PG_PW filled in place, INSIGHT_PG_USER appended");
+  assert.match(m.text, /INSIGHT_PG_PW="pw"\n\nINSIGHT_PG_USER="insight_writer"\n$/);
+  // refusals
+  for (const t of ['INSIGHT_PG_USER=insight_writer', 'INSIGHT_PG_PW="x"', " export INSIGHT_PG_PW = y # c", "INSIGHT_PG_USER=\"\" x"]) {
+    assert.throws(() => envWithLogin(`A=1\n${t}\n`, "pw", now), /already has a value/, t);
+  }
+  assert.throws(() => envWithLogin("INSIGHT_PG_PW=\nINSIGHT_PG_PW=\n", "pw", now), /twice/);
+  assert.doesNotThrow(() => envWithLogin("# INSIGHT_PG_PW=old\nXINSIGHT_PG_USER=1\n", "pw", now));
+});
+
 // ------------------------------------------------------------ evaluate() against a fake catalog
 function fakeCatalog({ roleExists, applied, current = [], missingObjects = [], sources = ALL_SOURCES }) {
   const rows = migs.slice(0, applied).map((m) => ({ version: m.version, name: m.name, checksum: m.checksum, down_checksum: m.downChecksum }));

@@ -162,8 +162,9 @@ What it brought:
   `maintenance/create_insight_writer.js` (owner decision 2026-12-22, pg_manage_v2
   runbook C.1 item 17 / step 4.2.1), run from the server's clone as the schema
   owner through the runbook's `insight_admin` helper: dry run, then `--apply`.
-  It sends only a SCRAM verifier and appends `INSIGHT_PG_*` to the clone's
-  `.env` without printing them.
+  It sends only a SCRAM verifier and writes `INSIGHT_PG_*` into the clone's
+  `.env` (filling the template's empty lines; it refuses if either holds a
+  value) without printing them.
   Its privileges are **exactly** (maintenance/lib/writer_privileges.js): the
   `GRANT ... TO insight_writer` statements of every *applied* migration
   (read from the files, checksums checked), SELECT on the source tables the

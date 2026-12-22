@@ -25,6 +25,10 @@
 // pg_stat_statements.track_utility off (so the statement text, verifier
 // included, is not recorded there), and written only to this checkout's
 // .env as INSIGHT_PG_USER / INSIGHT_PG_PW. It is never printed.
+// .env: the template's empty INSIGHT_PG_USER= / INSIGHT_PG_PW= lines are
+// filled in place (a key that is absent is appended); the script refuses,
+// before touching the database, if either key already holds a value or
+// appears twice.
 
 const fs = require("fs");
 const path = require("path");
@@ -64,13 +68,41 @@ const ROLE_STATEMENTS = [
 ];
 const shown = (q) => q.replace("$1", "'SCRAM-SHA-256$4096:<generated verifier>'");
 
+// The .env text with the login written in. A line `KEY=` is empty when
+// nothing but blanks, a `# comment` or "" / '' follows the `=`.
+const LOGIN_KEYS = ["INSIGHT_PG_USER", "INSIGHT_PG_PW"];
+function envWithLogin(text, password, now) {
+  const lines = text.split("\n");
+  const at = {};
+  lines.forEach((l, i) => {
+    const m = /^\s*(?:export\s+)?(INSIGHT_PG_(?:USER|PW))\s*=(.*)$/.exec(l);
+    if (!m) return;
+    if (m[1] in at) throw fail(`.env has ${m[1]} twice: refusing (clean it up by hand first)`);
+    if (!/^\s*(?:(?:""|'')\s*)?(?:#.*)?$/.test(m[2])) throw fail(`.env already has a value for ${m[1]}: refusing (role already set up?)`);
+    at[m[1]] = i;
+  });
+  const value = { INSIGHT_PG_USER: `INSIGHT_PG_USER="${ROLE}"`, INSIGHT_PG_PW: `INSIGHT_PG_PW="${password}"` };
+  const stamp = `# insight pipeline login (written ${now.toISOString()} by maintenance/create_insight_writer.js)`;
+  const absent = LOGIN_KEYS.filter((k) => !(k in at));
+  for (const k of LOGIN_KEYS) if (k in at) lines[at[k]] = value[k];
+  const filled = LOGIN_KEYS.filter((k) => k in at);
+  if (filled.length) lines.splice(Math.min(...filled.map((k) => at[k])), 0, stamp);
+  let out = lines.join("\n");
+  if (absent.length) {
+    if (out.length && !out.endsWith("\n")) out += "\n";
+    out += `${out.length ? "\n" : ""}${filled.length ? "" : stamp + "\n"}${absent.map((k) => value[k]).join("\n")}\n`;
+  }
+  const how = !absent.length ? "filled in place" : !filled.length ? "appended" : `${filled.join(", ")} filled in place, ${absent.join(", ")} appended`;
+  return { text: out, how };
+}
+
 async function main() {
   const apply = process.argv.includes("--apply");
   const extra = process.argv.slice(2).filter((a) => a !== "--apply");
   if (extra.length) throw fail(`unknown argument(s): ${extra.join(" ")}`);
 
-  const envText = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, "utf8") : "";
-  if (/^\s*INSIGHT_PG_(USER|PW)\s*=/m.test(envText)) throw fail(".env already has INSIGHT_PG_USER/INSIGHT_PG_PW: refusing (role already set up?)");
+  const readEnv = () => (fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, "utf8") : "");
+  envWithLogin(readEnv(), "-", new Date()); // refuses now, before any database work, if a value is already there
 
   const migs = loadMigrations();
   const login = pgLogin();
@@ -154,10 +186,11 @@ async function main() {
     } finally {
       await w.$pool.end();
     }
-    const sep = envText.length && !envText.endsWith("\n") ? "\n" : "";
-    fs.appendFileSync(ENV_PATH, `${sep}\n# insight pipeline login (created ${new Date().toISOString()} by maintenance/create_insight_writer.js)\nINSIGHT_PG_USER="${ROLE}"\nINSIGHT_PG_PW="${password}"\n`);
+    // Read again: the check above ran before the transaction. Same file, same inode, same mode.
+    const env = envWithLogin(readEnv(), password, new Date());
+    fs.writeFileSync(ENV_PATH, env.text);
     hr();
-    out(`APPLIED. INSIGHT_PG_USER / INSIGHT_PG_PW appended to ${ENV_PATH} (password not shown).`);
+    out(`APPLIED. INSIGHT_PG_USER / INSIGHT_PG_PW ${env.how} in ${ENV_PATH} (password not shown).`);
     out("Next: migrations/run.js status, then up for any pending versions (each grants its own); then maintenance/insight_writer_grants.js verify.");
   } finally {
     await db.$pool.end();
@@ -173,4 +206,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { ROLE_STATEMENTS, shown, connect };
+module.exports = { ROLE_STATEMENTS, shown, connect, envWithLogin };

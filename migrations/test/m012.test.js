@@ -72,8 +72,11 @@ test("012 catalog rows: the 8 agreed keys, internal, the shared vocabularies", (
 });
 
 test("012 catalog rows = the Philips registry (hhm_rpp_philips findings/rules.js), when that checkout is here", (t) => {
-  const reg = path.join(os.homedir(), "hep3/hhm_rpp_philips/insight/philips_cv/findings/rules.js");
-  if (!fs.existsSync(reg)) return t.skip("hhm_rpp_philips checkout not found");
+  // the sibling checkout (~/apps/hhm_rpp_philips), HHM_RPP_PHILIPS_DIR, or the pre-docker ~/hep3 layout
+  const REL = "insight/philips_cv/findings/rules.js";
+  const reg = [process.env.HHM_RPP_PHILIPS_DIR, path.resolve(__dirname, "../../../hhm_rpp_philips"), path.join(os.homedir(), "hep3/hhm_rpp_philips")]
+    .filter(Boolean).map((d) => path.join(d, REL)).find((f) => fs.existsSync(f));
+  if (!reg) return t.skip("hhm_rpp_philips checkout with the Philips CV registry not found");
   assert.deepStrictEqual(catalog_rows(UP), require(reg).pcv_catalog_rows());
 });
 

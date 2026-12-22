@@ -83,10 +83,13 @@ configuration — changing a cadence needs no release. Pre-cutover backup:
   undeclared `note`, so a Redis GET failure throws `ReferenceError` from the
   catch and mislabels the cause. Known, kept as-is 2026-08-26 (owner chose
   document-over-fix during migration).
-- **Cursor re-measurement window**: `updateRedisFileSize` re-runs `wc --bytes`
-  after the insert instead of reusing the size captured before the tail; bytes
-  appended between the two reads are skipped permanently. Narrow, real,
-  deferred — a behavior change needs its own change.
+- **Cursor re-measurement window** (CT and MRI files): `updateRedisFileSize`
+  re-runs `wc --bytes` after the insert instead of reusing the size captured
+  before the tail; bytes appended between the two reads are skipped
+  permanently. Narrow, real, deferred — a behavior change needs its own
+  change. GE CV `sysError.log` no longer has it (CV-1b, ported 2026-12-22):
+  its watermark is the end of the last complete line read, plus a
+  `<SME>.sysError.log.head` file-identity key.
 - `GE_CT`'s boot query matches modality `LIKE '%CT'` but `index.js` dispatches
   on exact `"CT"` — a future GE `PET/CT`/`SPECT/CT` system in run_group 1
   would throw `E_UNKNOWN_MODALITY` every run (exit 2, partial). Latent.
@@ -96,14 +99,61 @@ configuration — changing a cadence needs no release. Pre-cutover backup:
   `utils/units/`, `utils/sh/`, dead `utils/db/sql/sql.js` + non-GE SQL trees,
   `utils/db/pg-pool copy.js` (orphan), `utils/logger/stamp_compress.sh`
   (pre-Docker paths), unused `pm2` dependency, dead redis helpers
-  (`getRedisLine`/`updateRedisLine`/`dp:queue`/`file_dt:queue` surface),
-  empty `read/index.js` / `processing/index.js`.
+  (`dp:queue`/`file_dt:queue` surface), empty `read/index.js` /
+  `processing/index.js`. **`getRedisLine`/`updateRedisLine` are LIVE again**
+  since the S4 port: CT gesys keeps a `.head` key (missed-rotation check) and
+  CV sysError keeps its watermark and `.head` key through them.
   **NOT museum:** `utils/db/sql/pg-helpers_hhm.js` is LIVE here (log.ge
   column sets + `meta_data.logfile_event_history_metadata`) — unlike mmb-rpp,
   do not prune it.
 - `PG_SSL_PATH` is set but functionally unread with `PG_SSLMODE=require`
   (pg-pool returns before the CA branch). Kept: flipping to `verify-ca` later
   needs it in place.
+
+## Pre-docker production work (S4 port, 2026-12-22)
+
+DEV_docker merged the pre-docker `dev` branch at **bc1dca8** (cut-off agreed
+with the owner; = prod 60db682 + Migration 012). Since then, new work lands on
+DEV_docker first; anything later on `dev`/`prod` comes over as a follow-up
+merge. Not yet merged: `dev` 2b44d41 (CV findings rehearsal REPEATABLE READ).
+What it brought:
+
+- **Ingest fixes** (live on prod since Nov 2026): CT gesys dedupe-before-insert
+  and missed-rotation detection; GE CV sysError rewrite (complete-line
+  watermark, duplicate guard, old-file tail from `sysErrorPrev.log` = D5 — the
+  fetch is data_acquisition da90c48, not yet in its docker branch: until then
+  each CV rotation logs a WARN `prev_missing`); `gzip_n_save` awaited and
+  bounded (one-connection archive pool, timeouts).
+- **Insight pipeline** (`insight/`, plans `PLAN-{CT,CV,MRI}-INSIGHTS*.md`):
+  per-family stage hooked into `index.js` after the ingest loop, **off unless**
+  `INSIGHT_ENABLED` / `INSIGHT_CV_ENABLED` / `INSIGHT_MRI_ENABLED` = `true`
+  (off = returns at once, logs nothing). Writes only as the limited
+  `insight_writer` login (`INSIGHT_PG_USER`/`INSIGHT_PG_PW`); a stage failure is
+  an ERROR event, so run_outcome/v1 partial (exit 2). The hooks compare
+  `shell_value === "GE_CT"` — `shell_value` is `argv[2]`, a string; pre-docker
+  code used `shell_value[0]`, which here would be `"G"` (tests guard this).
+- **Migrations 001-012** for schema `insight` and the `api.ge_ct_*` /
+  `api.ge_cv_*` / `api.philips_cv_*` views, with the guarded runner
+  `migrations/run.js` (status → dry run → `--apply`; it makes you type the
+  database name and APPLY). 010-012 are Philips CV's schema: they stay HERE
+  (one owner, one contiguous `insight.schema_migrations`); the Philips code
+  lives in hhm_rpp_philips. **Applying a migration is the owner's, by hand,
+  every time** — never from build-release or cron — with the schema owner's
+  login for that run only:
+  `docker compose run --rm -e PGUSER=<admin> -e PGPASSWORD app_tools node migrations/run.js status`.
+  State 2026-12-22 (dev DB, read-only catalog probe): 001-009 applied,
+  010-012 not; no `insight_writer` role on dev.
+- All DB clients outside the ingest pool (insight, runner, `maintenance/`)
+  take host/db/TLS from `utils/db/pg-env.js` (PGHOST family, fail-closed
+  `PG_SSLMODE` CA verification) — the same code as `utils/db/pg-pool.js`.
+- `maintenance/` holds one-off tools already run on prod (CT gesys dedupe,
+  CV prev-tail backfill) and `create_insight_writer.js`, which appends a
+  generated password to `.env` — outside the fleet secret model; provisioning
+  `insight_writer` through pg_manage_v2 is the recommended route (owner's call).
+- `REVIEW-*.md` in the repo root are the pre-docker review records.
+
+Tests: `npm test` (node:test; no DB, no network needed) — run it in the image:
+`docker run --rm --network none -e RUN_USER=<you> -v "$PWD":/workspace -v /opt/resources/ssl:/opt/resources/ssl:ro -w /workspace hhm_rpp:<you> npm test`.
 
 ## Running
 

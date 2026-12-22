@@ -370,7 +370,7 @@ test("isolation: the root index.js loads insight/mri exactly once, the MRI-5 hoo
   assert.deepStrictEqual(src.match(MRI_REQUIRE), ['require("./insight/mri")']);
   // one block per stage hook, from its `if` to the first closing brace at its indent
   const block = (argv) => {
-    const head = `if (shell_value[0] === "${argv}") {`;
+    const head = `if (shell_value === "${argv}") {`;
     const from = src.indexOf(head);
     assert.ok(from > 0 && src.indexOf(head, from + 1) < 0, `exactly one ${argv} branch`);
     return { from, text: src.slice(from, src.indexOf("\n    }\n", from)) };
@@ -383,7 +383,8 @@ test("isolation: the root index.js loads insight/mri exactly once, the MRI-5 hoo
   assert.match(mri.text, /addLogEvent\(E, run_log, "run_mri_insight", cat, null, error\)/, "a failed require or a throw is logged as an ERROR");
   assert.match(mri.text, /\} catch \(_\) \{/, "the ERROR log is guarded, so the run log is still written");
   // after the ingest loop and the CT / CV hooks, before the run log is written
-  const write = src.indexOf("await writeLogEvents(run_log);");
+  // (DEV_docker: finalizeRun, in on_boot's finally, writes it exactly once)
+  const write = src.indexOf("await finalizeRun(run_log, fatal_error);");
   assert.ok(src.indexOf("await run_job(job_id, system, run_log);") < ct.from && ct.from < cv.from && cv.from < mri.from && mri.from < write, "order: ingest, CT, CV, MRI, write the log");
   // the CT and CV blocks are as before and mention nothing of MRI
   assert.match(ct.text, /const \{ run_ct_insight \} = require\("\.\/insight"\);/);

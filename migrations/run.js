@@ -44,6 +44,7 @@ const pgp = require("pg-promise")({ noWarnings: true });
 const { scanSql } = require("./lib/sqlscan");
 const cat = require("./lib/catalog");
 const { philips_gate } = require("./lib/philips_gate");
+const { pgTarget, pgLogin } = require("../utils/db/pg-env");
 
 const MIG_DIR = __dirname;
 const ADVISORY_KEY = "insight_schema_migrations";
@@ -109,16 +110,18 @@ function scanAll(migs) {
 }
 
 // -------------------------------------------------------------- database
+// Target and TLS from utils/db/pg-env.js (PGHOST family, fail-closed CA).
+// The DDL needs the insight schema's owner, not the app role in .env: the
+// operator supplies the admin login for this run only, e.g.
+//   docker compose run --rm -e PGUSER=<admin> -e PGPASSWORD app_tools node migrations/run.js status
+// (a bare `-e PGPASSWORD` passes it from the calling shell; never in .env).
 function connect(statementTimeout) {
-  const sslPath = process.env.PG_SSL_PATH ? path.resolve(REPO, process.env.PG_SSL_PATH) : null;
-  if (!process.env.PG_HOST || !process.env.PG_DB || !process.env.PG_USER) throw fail("PG_HOST / PG_DB / PG_USER not set (.env)");
+  const t = pgTarget();
+  const login = pgLogin();
+  if (!t.host || !t.database || !login.user) throw fail("PGHOST / PGDATABASE / PGUSER not set (.env, or -e for this run)");
   return pgp({
-    host: process.env.PG_HOST,
-    port: process.env.PG_PORT || 5432,
-    database: process.env.PG_DB,
-    user: process.env.PG_USER,
-    password: process.env.PG_PW,
-    ssl: sslPath ? { require: true, cert: fs.readFileSync(sslPath), rejectUnauthorized: true } : undefined,
+    ...t,
+    ...login,
     application_name: "insight_migrate",
     max: 1,
     options: [
@@ -187,7 +190,8 @@ function gitCommit() {
     const dirty = execFileSync("git", ["-C", REPO, "status", "--porcelain", "--", "migrations"], { encoding: "utf8" }).trim();
     return dirty ? `${head}+uncommitted-migrations` : head;
   } catch {
-    return null;
+    // a release copy has no .git: build-release.sh stamped the commit
+    return process.env.RELEASE_SHA || null;
   }
 }
 
@@ -227,7 +231,7 @@ async function main() {
     hr();
     out("[2] target");
     out(`    database : ${t.db}`);
-    out(`    host     : ${process.env.PG_HOST} (${t.addr}:${t.port})`);
+    out(`    host     : ${pgTarget().host} (${t.addr}:${t.port})`);
     out(`    user     : ${t.usr}`);
     out(`    server   : PostgreSQL ${t.version}`);
     out(`    session  : lock_timeout=${t.lock_timeout} statement_timeout=${t.statement_timeout} search_path=${t.search_path}`);

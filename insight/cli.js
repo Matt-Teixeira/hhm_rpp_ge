@@ -217,7 +217,7 @@ async function dry_run(a) {
 async function confirm(db, a) {
   const t = await db.one("SELECT current_database() AS db, current_user AS usr");
   const mode = a.apply ? (a.cmd === "backfill" ? "APPLY (commits per batch)" : "APPLY (commits per system)") : "REHEARSAL (one transaction, rolled back)";
-  console.log(`target: database=${t.db} host=${process.env.PG_HOST} user=${t.usr} — ${mode}`);
+  console.log(`target: database=${t.db} host=${process.env.PGHOST || process.env.PG_HOST} user=${t.usr} — ${mode}`);
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
   const it = rl[Symbol.asyncIterator]();
   const ask = async (q) => {

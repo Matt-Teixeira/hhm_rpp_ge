@@ -43,6 +43,7 @@ const { parse_syserror_lines } = require("../jobs/CV/sysError_parse");
 const mapDataToSchema = require("../persist/map-data-to-schema");
 const { ge_cv_syserror_schema } = require("../persist/pg-schemas");
 const { drop_already_ingested_cv } = require("../persist/drop_already_ingested_cv");
+const { pgTarget, pgLogin } = require("../utils/db/pg-env");
 
 const CONFIG_SQL = `
 SELECT sys.id, sites.time_zone_id, log.regex_models
@@ -131,9 +132,7 @@ function connect() {
   return {
     pgp,
     db: pgp({
-      host: process.env.PG_HOST, port: process.env.PG_PORT || 5432, database: process.env.PG_DB,
-      user: process.env.PG_USER, password: process.env.PG_PW, max: 1,
-      ssl: { require: true, cert: fs.readFileSync(path.resolve(REPO, process.env.PG_SSL_PATH)), rejectUnauthorized: true },
+      ...pgTarget(), ...pgLogin(), max: 1,
       application_name: "ge_cv_prev_tail_backfill",
       options: "-c lock_timeout=5000 -c statement_timeout=120000 -c idle_in_transaction_session_timeout=300000",
     }),
@@ -143,7 +142,7 @@ function connect() {
 async function confirm(db, a) {
   const t = await db.one("SELECT current_database() AS db, current_user AS usr, inet_server_addr()::text AS addr");
   hr();
-  out(`target: database=${t.db} host=${process.env.PG_HOST} (${t.addr}) user=${t.usr}`);
+  out(`target: database=${t.db} host=${pgTarget().host} (${t.addr}) user=${t.usr}`);
   out(`step:   insert tail of ${a.file} for ${a.sme} — ${a.apply ? "APPLY (will COMMIT)" : "DRY RUN (BEGIN ... ROLLBACK)"}`);
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
   const it = rl[Symbol.asyncIterator]();

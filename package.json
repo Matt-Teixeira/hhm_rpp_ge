@@ -6,7 +6,8 @@
   "scripts": {
     "ge_ct": "node index.js GE_CT",
     "ge_cv": "node index.js GE_CV",
-    "ge_mri": "node index.js GE_MRI"
+    "ge_mri": "node index.js GE_MRI",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",

@@ -193,7 +193,7 @@ function print(o) { console.log(JSON.stringify(o, null, 2)); }
 // The database name, typed, before the stage rehearsal (as CT's cli.js).
 async function confirm(db) {
   const t = await db.one("SELECT current_database() AS db, current_user AS usr");
-  console.log(`target: database=${t.db} host=${process.env.PG_HOST} user=${t.usr} — STAGE REHEARSAL (one transaction, rolled back)`);
+  console.log(`target: database=${t.db} host=${process.env.PGHOST || process.env.PG_HOST} user=${t.usr} — STAGE REHEARSAL (one transaction, rolled back)`);
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
   const it = rl[Symbol.asyncIterator]();
   try {

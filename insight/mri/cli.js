@@ -225,7 +225,7 @@ async function verify_derive(db) {
 // name; apply: the database name, then APPLY).
 async function confirm(db, { mode, what = "BACKFILL", input = process.stdin, out = (s) => process.stdout.write(s) }) {
   const t = await db.one("SELECT current_database() AS db, current_user AS usr");
-  out(`target: database=${t.db} host=${process.env.PG_HOST} user=${t.usr} — MRI ${what} ${mode === "apply" ? "APPLY (writes)" : "REHEARSAL (one transaction, rolled back)"}\n`);
+  out(`target: database=${t.db} host=${process.env.PGHOST || process.env.PG_HOST} user=${t.usr} — MRI ${what} ${mode === "apply" ? "APPLY (writes)" : "REHEARSAL (one transaction, rolled back)"}\n`);
   const rl = readline.createInterface({ input, terminal: false });
   const it = rl[Symbol.asyncIterator]();
   const ask = async (q) => {

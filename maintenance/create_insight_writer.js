@@ -38,12 +38,12 @@ const hr = () => out("-".repeat(72));
 const fail = (m) => Object.assign(new Error(m), { safeguard: true });
 
 const { scramVerifier } = require("./lib/scram");
+const { pgTarget, pgLogin } = require("../utils/db/pg-env");
 
 function connect(user, password) {
   return pgp({
-    host: process.env.PG_HOST, port: process.env.PG_PORT || 5432, database: process.env.PG_DB,
+    ...pgTarget(),
     user, password, max: 1, application_name: "create_insight_writer",
-    ssl: { require: true, cert: fs.readFileSync(path.resolve(REPO, process.env.PG_SSL_PATH)), rejectUnauthorized: true },
     options: "-c lock_timeout=5000 -c statement_timeout=60000",
   });
 }
@@ -90,13 +90,14 @@ async function main() {
   const envText = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, "utf8") : "";
   if (/^\s*INSIGHT_PG_(USER|PW)\s*=/m.test(envText)) throw fail(".env already has INSIGHT_PG_USER/INSIGHT_PG_PW: refusing (role already set up?)");
 
-  const db = connect(process.env.PG_USER, process.env.PG_PW);
+  const login = pgLogin();
+  const db = connect(login.user, login.password);
   try {
     const t = await db.one(`SELECT current_database() AS db, current_user AS usr, inet_server_addr()::text AS addr,
                                    r.rolcreaterole, EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) AS role_exists
                             FROM pg_roles r WHERE r.rolname = current_user`, [ROLE]);
     hr();
-    out(`target : database=${t.db} host=${process.env.PG_HOST} (${t.addr}) user=${t.usr}`);
+    out(`target : database=${t.db} host=${pgTarget().host} (${t.addr}) user=${t.usr}`);
     out(`action : create role ${ROLE} — ${apply ? "APPLY (will COMMIT, then write .env)" : "DRY RUN (BEGIN ... ROLLBACK)"}`);
     if (t.role_exists) throw fail(`role ${ROLE} already exists`);
     if (!t.rolcreaterole) throw fail(`${t.usr} lacks CREATEROLE`);

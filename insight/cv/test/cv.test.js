@@ -244,11 +244,14 @@ test("isolation: nothing in CT's insight/ loads insight/cv (the GE CT run is unc
 test("isolation: the root index.js loads insight/cv exactly once, the CV-5 hook inside the GE_CV branch (plan §12.2 item 7)", () => {
   const src = fs.readFileSync(path.join(INSIGHT, "..", "index.js"), "utf8");
   assert.deepStrictEqual(src.match(CV_REQUIRE), ['require("./insight/cv")']);
-  const branch = src.slice(src.indexOf('if (shell_value[0] === "GE_CV") {'));
-  assert.ok(src.includes('if (shell_value[0] === "GE_CV") {'), "a GE_CV branch");
+  // shell_value is argv[2], a string: shell_value[0] would be "G" and no hook would fire
+  assert.match(src, /const shell_value = process\.argv\[2\];/);
+  assert.doesNotMatch(src, /shell_value\[0\]/);
+  const branch = src.slice(src.indexOf('if (shell_value === "GE_CV") {'));
+  assert.ok(src.includes('if (shell_value === "GE_CV") {'), "a GE_CV branch");
   assert.ok(branch.indexOf('require("./insight/cv")') > 0 && branch.indexOf('require("./insight/cv")') < branch.indexOf("\n    }\n"), "the require is inside the GE_CV branch");
   // the CT branch is unchanged and loads only ./insight
-  const ct_from = src.indexOf('if (shell_value[0] === "GE_CT") {');
+  const ct_from = src.indexOf('if (shell_value === "GE_CT") {');
   const ct = src.slice(ct_from, src.indexOf("\n    }\n", ct_from)); // the CT block only
   assert.match(ct, /const \{ run_ct_insight \} = require\("\.\/insight"\);/);
   assert.doesNotMatch(ct, /insight\/cv|run_cv_insight|INSIGHT_CV/);

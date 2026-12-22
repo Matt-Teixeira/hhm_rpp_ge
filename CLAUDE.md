@@ -30,14 +30,15 @@ remains the named rollback handle).
 
 | argv | boot query filter | status |
 | --- | --- | --- |
-| `GE_CT` | GE, modality `LIKE '%CT'`, run_group 1, process_log | **live** — user crontab `15,45 * * * *` |
+| `GE_CT` | GE, modality `LIKE '%CT'`, run_group 1, process_log | **live** — svc crontab `20,50 * * * *` |
 | `GE_CV` | GE, modality `CV/IR`, run_group 1, process_log | **live** — same cadence |
 | `GE_MRI` | GE, modality `MRI`, run_group 1, process_log | **live** — same cadence |
 
-Baseline (48h to 2026-08-26 12:15 UTC, `util.app_run_logs`): 95 runs per
-family (every `:15/:45` tick), warns+errors per run ≈ 52 (CT) / 2 (CV) /
-16.5 (MRI). Judge post-migration health against this band, by family — not by
-whether warnings exist.
+Baseline (2026-12-22 05:20–16:50 UTC, release `49555c3`, 24 runs per family,
+all success): warns+errors per run ≈ **108 (CT, 105–109) / 2 (CV) / 20 (MRI,
+18–21)**. Judge health against this band, by family — not by whether warnings
+exist. CT's are file-not-present / no-delta / archive-file-missing WARNs. (The
+2026-08-26 migration baseline was 52 / 2 / 16.5 — history, not today's band.)
 
 Incremental mechanism: Redis key `<SME>.<file_name>` holds the last seen
 **filesize in bytes**; a run tails `-c<delta>` and advances the cursor only
@@ -45,22 +46,30 @@ Incremental mechanism: Redis key `<SME>.<file_name>` holds the last seen
 double-insert — cron entries must use `flock -n` (pre-migration entries do
 not; fixed at cutover).
 
-## Schedule (matt-teixeira's USER crontab — hardened 2026-08-26)
+## Schedule (svc's crontab since the 2026-12-07 cutover to dev-acq-vm-1)
 
 ```cron
-15,45 * * * * sleep 0  && cd /opt/apps/hhm_rpp_ge && /usr/bin/flock -n /tmp/hhm_rpp_ge.ge_ct.lock  /usr/bin/docker compose run --rm -T app_tools node index.js GE_CT  >/opt/run-logs/hhm_rpp_ge/cron.ge_ct.out 2>&1
-15,45 * * * * sleep 20 && cd /opt/apps/hhm_rpp_ge && /usr/bin/flock -n /tmp/hhm_rpp_ge.ge_cv.lock  /usr/bin/docker compose run --rm -T app_tools node index.js GE_CV  >/opt/run-logs/hhm_rpp_ge/cron.ge_cv.out 2>&1
-15,45 * * * * sleep 40 && cd /opt/apps/hhm_rpp_ge && /usr/bin/flock -n /tmp/hhm_rpp_ge.ge_mri.lock /usr/bin/docker compose run --rm -T app_tools node index.js GE_MRI >/opt/run-logs/hhm_rpp_ge/cron.ge_mri.out 2>&1
+20,50 * * * * sleep 0  && cd /opt/apps/hhm_rpp_ge && /usr/bin/flock -n /tmp/hhm_rpp_ge.ge_ct.lock  /usr/bin/docker compose run --rm -T app_tools node index.js GE_CT  >/opt/run-logs/hhm_rpp_ge/cron.ge_ct.out 2>&1
+20,50 * * * * sleep 24 && cd /opt/apps/hhm_rpp_ge && /usr/bin/flock -n /tmp/hhm_rpp_ge.ge_mri.lock /usr/bin/docker compose run --rm -T app_tools node index.js GE_MRI >/opt/run-logs/hhm_rpp_ge/cron.ge_mri.out 2>&1
+20,50 * * * * sleep 48 && cd /opt/apps/hhm_rpp_ge && /usr/bin/flock -n /tmp/hhm_rpp_ge.ge_cv.lock  /usr/bin/docker compose run --rm -T app_tools node index.js GE_CV  >/opt/run-logs/hhm_rpp_ge/cron.ge_cv.out 2>&1
 ```
 
-Cadence unchanged from the legacy entries (`:15,:45`, ~2 min after
-data_acquisition's `:00/:30` fetch completes). Direct `node index.js GE_*`
-argv keeps `argv[2]` identical to the old npm-run mapping, so ops-dashboard's
-job label is unaffected. `flock -n` because the Redis cursor advances after
-insert — overlap would double-insert. Per the fleet standing decision these
-entries STAY in the user crontab (consolidation into svc's crontab is
-data_acquisition BACKLOG 6f, a separate follow-up). The schedule is host
-configuration — changing a cadence needs no release. Pre-cutover backup:
+Not this repo's file: the install source is
+`~/apps/pg_manage_v2/docs/svc-cron/hhm-rpp.svc.cron`, and the live svc crontab
+is published read-only at `/opt/run-logs/ops-dashboard/schedule/svc.crontab`
+(check there; svc's crontab itself needs sudo). The schedule is host
+configuration — changing a cadence needs no release. Direct
+`node index.js GE_*` argv keeps `argv[2]` what ops-dashboard's job label
+reads. `flock -n` because the Redis cursor advances after insert — overlap
+would double-insert. The lock files are svc-owned, so a dev smoke takes the
+same lock on a read-only descriptor (plain `flock -n <file>` is refused):
+
+```bash
+( flock -n 9 || exit 75; RUN_USER=<you> docker compose run --rm -T app_tools node index.js GE_CV ) 9</tmp/hhm_rpp_ge.ge_cv.lock
+```
+
+History: 2026-08-26 to 2026-12-07 these ran from matt-teixeira's user crontab
+at `15,45` (sleep 0/20/40 CT/CV/MRI); backup
 `~/cron-bk/user-crontab.bak-2026-08-26-pre-ge-cutover`.
 
 ## Exit-code / run-record contract (KEEP — consumers depend on it)
@@ -183,7 +192,8 @@ Run logs: dev → `./utils/logger/logs/`, release → `/opt/run-logs/hhm_rpp_ge/
 (`hhm_rpp_ge-log.<USER_ID>.<New York stamp>.json`; read with `cat`, never open in an
 editor). A dev run is a REAL run: it advances the same Redis cursors and
 inserts into the same staging tables as production — time dev smokes away
-from the `:15/:45` cron ticks so two runs of one family never overlap.
+from the `:20/:50` cron ticks so two runs of one family never overlap
+(and hold the family's lock, as in Schedule above).
 
 ### Dev-phase verification (2026-08-26, pre-cutover)
 

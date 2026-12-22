@@ -122,7 +122,8 @@ test("001-010 are unchanged: the checksums applied on prod (insight.schema_migra
   assert.strictEqual(sha("010_philips_cv_schema.down.sql"), "2d64f2b23564b9d489b6de9e6a49c572da2b3c1fcb5bd00a81f9516e6d77a2df");
   // 001-009: m010.test.js holds their applied checksums
   const versions = fs.readdirSync(dir).filter((f) => /^\d{3}_.*\.sql$/.test(f) && !f.endsWith(".down.sql")).map((f) => f.slice(0, 3)).sort();
-  assert.deepStrictEqual(versions, ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011"], "011 is the only new migration");
+  // 011 was the only new migration when it was written; later ones are pinned by their own tests (m012.test.js)
+  assert.deepStrictEqual(versions.filter((v) => v <= "011"), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011"], "011 is the only new migration");
 });
 
 // Review P2-1: the five view bodies, exactly as checked against derived_sql.js and the table on prod (plan §11.7,

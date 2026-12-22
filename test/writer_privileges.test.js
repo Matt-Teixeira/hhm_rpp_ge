@@ -246,3 +246,17 @@ test("evaluate: a changed migration file is refused (checksum), as run.js does",
   const tampered = migs.map((m) => (m.version === 4 ? { ...m, checksum: "x" } : m));
   await assert.rejects(W.evaluate(c, { migs: tampered, checkApplied }), /004_phase3_derive\.sql changed since it was applied/);
 });
+
+test("apply refuses only what its plan cannot fix: an in-scope write extra is revoked, not a refusal", async () => {
+  const exp = W.expectedPrivileges({ migs, applied: 9, database: "dev", presentSources: ALL_SOURCES });
+  const cur = [...asRows(exp), { kind: "table", object: "log.ge_ct_gesys", priv: "DELETE", grantable: false }];
+  const c = fakeCatalog({ roleExists: true, applied: 9, current: cur });
+  const q = c.any;
+  c.any = c.one = async (sql, p) => (sql === W.UNEXPECTED_EFFECTIVE_SQL ? [{ obj: "log.ge_ct_gesys", priv: "DELETE" }] : q(sql, p));
+  const ev = await W.evaluate(c, { migs, checkApplied });
+  assert.strictEqual(W.verdict(ev).ok, false, "verify reports it");
+  assert.strictEqual(W.refuseBeforePlan(ev), false, "apply goes on");
+  assert.deepStrictEqual(W.planStatements(ev.diff), ["REVOKE DELETE ON TABLE log.ge_ct_gesys FROM insight_writer"]);
+  const outside = await W.evaluate(fakeCatalog({ roleExists: true, applied: 9, current: [...asRows(exp), { kind: "table", object: "log.other", priv: "SELECT", grantable: false }] }), { migs, checkApplied });
+  assert.strictEqual(W.refuseBeforePlan(outside), true, "outside scope: refuse, change nothing");
+});

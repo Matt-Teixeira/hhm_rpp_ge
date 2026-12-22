@@ -357,6 +357,11 @@ function report(ev) {
   return lines;
 }
 
+// apply / create refuse before changing anything only on what the plan
+// cannot fix: privileges outside the managed scope, absent objects an applied
+// migration grants on, executable SECURITY DEFINER functions.
+const refuseBeforePlan = (ev) => Boolean(ev.diff.outside.length || ev.diff.absent.length || ev.definer.length);
+
 // Run the plan inside the caller's transaction. Refuses unless statement
 // statistics are off for this session (checked before the first statement).
 async function applyStatements(c, statements, log = () => {}) {
@@ -371,5 +376,5 @@ module.exports = {
   ROLE, SOURCES, MANAGED_SCHEMAS, key, fail,
   parseWriterOps, expectedFromMigrations, expectedPrivileges, diffPrivileges, clean, planStatements,
   CURRENT_SQL, UNEXPECTED_EFFECTIVE_SQL, DEFINER_FUNCS_SQL, TRACK_UTILITY_OPTION, assertTrackUtilityOff,
-  evaluate, verdict, report, applyStatements,
+  evaluate, verdict, report, applyStatements, refuseBeforePlan,
 };

@@ -119,7 +119,7 @@ async function main() {
         // Exactly the expected privileges, from the applied migrations and the sources.
         const ev = await W.evaluate(c, { migs, checkApplied });
         W.report(ev).forEach((l) => out(`  ${l}`));
-        if (ev.diff.outside.length || ev.diff.absent.length) throw fail("OUTSIDE / ABSENT items above: not committing");
+        if (W.refuseBeforePlan(ev)) throw fail("OUTSIDE / ABSENT / SECURITY DEFINER items above: not committing");
         await W.applyStatements(c, W.planStatements(ev.diff), out);
         const after = await W.evaluate(c, { migs, checkApplied });
         const v = W.verdict(after);

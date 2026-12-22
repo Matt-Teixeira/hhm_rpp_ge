@@ -103,8 +103,12 @@ async function main() {
         W.report(ev).forEach((l) => out(l));
         if (!ev.roleExists) throw W.fail(`role ${W.ROLE} does not exist: create it with maintenance/create_insight_writer.js (it applies these grants)`);
         const d = ev.diff;
-        if (d.outside.length || d.absent.length || ev.effectiveWrites.length || ev.definer.length) {
-          throw W.fail("OUTSIDE / ABSENT / UNSAFE items above are not managed here: resolve them by hand first; nothing changed");
+        // Refuse only what the plan can't fix. Effective writes (UNSAFE) are
+        // re-checked after the plan: an in-scope extra (e.g. DELETE on a source
+        // table) is revoked by it; one granted via PUBLIC is not, and fails the
+        // re-check, so nothing is committed.
+        if (W.refuseBeforePlan(ev)) {
+          throw W.fail("OUTSIDE / ABSENT / SECURITY DEFINER items above are not managed here: resolve them by hand first; nothing changed");
         }
         const plan = W.planStatements(d);
         hr();

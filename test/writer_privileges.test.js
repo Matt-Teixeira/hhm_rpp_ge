@@ -191,42 +191,38 @@ test("every session that grants starts with track_utility off; verify is read-on
   assert.throws(() => G.parseArgs(["grant"]), /usage/);
 });
 
-test("create_insight_writer: the verifier is never shown, the password is never in a statement", () => {
+test("create_insight_writer: the verifier is never shown, the password is never in a statement or a file", () => {
   const C = require("../maintenance/create_insight_writer");
   const [create] = C.ROLE_STATEMENTS[0];
   assert.match(create, /PASSWORD \$1$/);
-  assert.strictEqual(C.shown(create).includes("<generated verifier>"), true);
+  assert.strictEqual(C.ROTATE_STATEMENT, "ALTER ROLE insight_writer PASSWORD $1");
+  for (const q of [create, C.ROTATE_STATEMENT]) assert.strictEqual(C.shown(q).includes("<verifier of INSIGHT_WRITER_PW>"), true);
+  assert.strictEqual(C.PROVEN, "PROVEN: logged in as insight_writer with INSIGHT_WRITER_PW");
   const src = fs.readFileSync(path.join(__dirname, "..", "maintenance", "create_insight_writer.js"), "utf8");
-  const uses = src.split("\n").filter((l) => l.includes("${password}"));
-  assert.strictEqual(uses.length, 1, "the password is interpolated in exactly one place");
-  assert.match(uses[0], /INSIGHT_PG_PW=/, "...the .env line, never an out() or a statement");
+  assert.doesNotMatch(src, /\$\{password\}/, "the password is never interpolated");
+  assert.doesNotMatch(src, /writeFile|appendFile|createWriteStream|randomBytes/, "no file writes, no password generated here");
   assert.match(src, /scramVerifier\(password\)/);
+  // read before dotenv, then dropped from the environment
+  assert.ok(src.indexOf("const SUPPLIED = process.env.INSIGHT_WRITER_PW") < src.indexOf('require("dotenv")'));
+  assert.match(src, /delete process\.env\.INSIGHT_WRITER_PW/);
 });
 
-test("create_insight_writer .env: template's empty lines are filled in place, values refuse", () => {
-  const { envWithLogin } = require("../maintenance/create_insight_writer");
-  const now = new Date("2026-12-22T20:00:00Z");
-  const example = fs.readFileSync(path.join(__dirname, "..", ".env.example"), "utf8");
-  const r = envWithLogin(example, "pw123", now);
-  assert.strictEqual(r.how, "filled in place");
-  assert.strictEqual(r.text.split("\n").length, example.split("\n").length + 1, "one stamp line added, nothing appended");
-  assert.match(r.text, /^# insight pipeline login \(written 2026-12-22T20:00:00\.000Z.*\nINSIGHT_PG_USER="insight_writer"\nINSIGHT_PG_PW="pw123"$/m);
-  assert.doesNotMatch(r.text, /^INSIGHT_PG_(USER|PW)=\s/m);
-  // no keys at all: appended, as before
-  const a = envWithLogin("PGUSER=x", "pw", now);
-  assert.strictEqual(a.how, "appended");
-  assert.match(a.text, /^PGUSER=x\n\n# insight pipeline login .*\nINSIGHT_PG_USER="insight_writer"\nINSIGHT_PG_PW="pw"\n$/);
-  assert.strictEqual(envWithLogin("", "pw", now).text.startsWith("# insight"), true);
-  // one empty, one absent
-  const m = envWithLogin("A=1\nINSIGHT_PG_PW=''   # x\n", "pw", now);
-  assert.strictEqual(m.how, "INSIGHT_PG_PW filled in place, INSIGHT_PG_USER appended");
-  assert.match(m.text, /INSIGHT_PG_PW="pw"\n\nINSIGHT_PG_USER="insight_writer"\n$/);
-  // refusals
-  for (const t of ['INSIGHT_PG_USER=insight_writer', 'INSIGHT_PG_PW="x"', " export INSIGHT_PG_PW = y # c", "INSIGHT_PG_USER=\"\" x"]) {
-    assert.throws(() => envWithLogin(`A=1\n${t}\n`, "pw", now), /already has a value/, t);
+test("create_insight_writer: arguments and INSIGHT_WRITER_PW checks", () => {
+  const C = require("../maintenance/create_insight_writer");
+  assert.deepStrictEqual(C.parseArgs([]), { apply: false, rotate: false });
+  assert.deepStrictEqual(C.parseArgs(["--rotate", "--apply"]), { apply: true, rotate: true });
+  assert.throws(() => C.parseArgs(["--force"]), /unknown argument/);
+  const hex48 = "0123456789abcdef".repeat(3);
+  assert.strictEqual(C.checkSupplied(hex48, ""), hex48, "openssl rand -hex 24 is accepted");
+  assert.strictEqual(C.checkSupplied("A".repeat(31) + "~", "INSIGHT_PG_PW=\n"), "A".repeat(31) + "~");
+  assert.throws(() => C.checkSupplied(undefined, ""), /not set/);
+  assert.throws(() => C.checkSupplied("", ""), /not set/);
+  assert.throws(() => C.checkSupplied("a".repeat(31), ""), /31 characters: at least 32/);
+  for (const bad of ["a".repeat(40) + " ", "a".repeat(40) + "\n", "a".repeat(40) + '"', "a".repeat(40) + "$x"]) {
+    assert.throws(() => C.checkSupplied(bad, ""), /one line of/);
   }
-  assert.throws(() => envWithLogin("INSIGHT_PG_PW=\nINSIGHT_PG_PW=\n", "pw", now), /twice/);
-  assert.doesNotThrow(() => envWithLogin("# INSIGHT_PG_PW=old\nXINSIGHT_PG_USER=1\n", "pw", now));
+  assert.throws(() => C.checkSupplied(hex48, "A=1\nINSIGHT_WRITER_PW=x\n"), /never kept in .env/);
+  assert.throws(() => C.checkSupplied(hex48, " export INSIGHT_WRITER_PW= \n"), /never kept in .env/);
 });
 
 // ------------------------------------------------------------ evaluate() against a fake catalog

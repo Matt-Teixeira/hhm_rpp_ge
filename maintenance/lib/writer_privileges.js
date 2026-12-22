@@ -278,6 +278,12 @@ const REL_EXISTS = (expr) => `EXISTS (SELECT 1 FROM pg_class rc JOIN pg_namespac
 
 // Read everything and compare. c: a connection or transaction.
 // migs: loadMigrations(); checkApplied: migrations/lib/files.js checkApplied.
+// The SOURCES tables that exist here, in SOURCES order.
+async function presentSourceTables(c) {
+  const src = await c.any(`SELECT t, ${REL_EXISTS("t")} AS x FROM unnest($1::text[]) t`, [SOURCES.map((s) => s.table)]);
+  return src.filter((r) => r.x).map((r) => r.t);
+}
+
 async function evaluate(c, { migs, checkApplied, role = ROLE }) {
   const db = (await c.one("SELECT current_database() AS d")).d;
   const roleExists = (await c.one("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) AS x", [role])).x;
@@ -297,9 +303,8 @@ async function evaluate(c, { migs, checkApplied, role = ROLE }) {
     }
   }
   const applied = checkApplied(rows, migs);
-  const src = await c.any(`SELECT t, ${REL_EXISTS("t")} AS x FROM unnest($1::text[]) t`, [SOURCES.map((s) => s.table)]);
-  const presentSources = new Set(src.filter((r) => r.x).map((r) => r.t));
-  const absentSources = src.filter((r) => !r.x).map((r) => r.t);
+  const presentSources = new Set(await presentSourceTables(c));
+  const absentSources = SOURCES.map((s) => s.table).filter((t) => !presentSources.has(t));
   const expected = expectedPrivileges({ migs, applied, database: db, presentSources });
   const objs = [...new Set([...expected.values()].filter((e) => e.kind !== "database").map((e) => `${e.kind}:${e.object}`))];
   const ex = objs.length
@@ -376,5 +381,5 @@ module.exports = {
   ROLE, SOURCES, MANAGED_SCHEMAS, key, fail,
   parseWriterOps, expectedFromMigrations, expectedPrivileges, diffPrivileges, clean, planStatements,
   CURRENT_SQL, UNEXPECTED_EFFECTIVE_SQL, DEFINER_FUNCS_SQL, TRACK_UTILITY_OPTION, assertTrackUtilityOff,
-  evaluate, verdict, report, applyStatements, refuseBeforePlan,
+  evaluate, presentSourceTables, verdict, report, applyStatements, refuseBeforePlan,
 };

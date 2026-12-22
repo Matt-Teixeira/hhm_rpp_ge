@@ -160,11 +160,15 @@ What it brought:
   CV prev-tail backfill) and the `insight_writer` tools below.
 - **`insight_writer`** (shared by GE and Philips insight). Created with
   `maintenance/create_insight_writer.js` (owner decision 2026-12-22, pg_manage_v2
-  runbook C.1 item 17 / step 4.2.1), run from the server's clone as the schema
-  owner through the runbook's `insight_admin` helper: dry run, then `--apply`.
-  It sends only a SCRAM verifier and writes `INSIGHT_PG_*` into the clone's
-  `.env` (filling the template's empty lines; it refuses if either holds a
-  value) without printing them.
+  runbook C.1 item 17 / step 4.2.1), its password changed with `--rotate`
+  (C.2 67). Both are driven by pg_manage_v2's `db/roles/apply-insight-writer.sh`,
+  which keeps the password root-only in `/root/insight_writer_pw`, passes it as
+  `-e INSIGHT_WRITER_PW` with the schema owner's login (dry run, then
+  `--apply`), and, only after exit 0 and the last line
+  `PROVEN: logged in as insight_writer with INSIGHT_WRITER_PW`, writes
+  `INSIGHT_PG_USER`/`INSIGHT_PG_PW` into both RPP clones' `.env`. The script
+  sends only a SCRAM verifier, never prints the password, never writes a file,
+  and refuses an `INSIGHT_WRITER_PW` line in `.env`.
   Its privileges are **exactly** (maintenance/lib/writer_privileges.js): the
   `GRANT ... TO insight_writer` statements of every *applied* migration
   (read from the files, checksums checked), SELECT on the source tables the

@@ -130,8 +130,9 @@ What it brought:
 - **Ingest fixes** (live on prod since Nov 2026): CT gesys dedupe-before-insert
   and missed-rotation detection; GE CV sysError rewrite (complete-line
   watermark, duplicate guard, old-file tail from `sysErrorPrev.log` = D5 — the
-  fetch is data_acquisition da90c48, not yet in its docker branch: until then
-  each CV rotation logs a WARN `prev_missing`); `gzip_n_save` awaited and
+  fetch is data_acquisition b480b15 (its docker port of da90c48), released
+  2026-12-22 17:03 UTC; a WARN `prev_missing` on a rotation now means GE's
+  `sysErrorPrev.log` was not fetched for that system); `gzip_n_save` awaited and
   bounded (one-connection archive pool, timeouts).
 - **Insight pipeline** (`insight/`, plans `PLAN-{CT,CV,MRI}-INSIGHTS*.md`):
   per-family stage hooked into `index.js` after the ingest loop, **off unless**

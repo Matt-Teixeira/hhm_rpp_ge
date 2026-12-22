@@ -1,0 +1,322 @@
+[
+ {
+  "templates_seen": 49364,
+  "type": "HOST\tenvironmentMgr",
+  "message": "Service name  not found in GE services file.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 42541,
+  "type": "HOST\tvisScript",
+  "message": "Status update: Starting Review with volume containing 775 images\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 37484,
+  "type": "HOST\tdms",
+  "message": "Info: database checkpoint was performed for exam 10001.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 28377,
+  "type": "HOST\tvisScript",
+  "message": "Status update: Transfer request for exam=10001, series=603 to host='HOST' sent to Browser with status=Ok\n\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 25916,
+  "type": "HOST\tscanRx",
+  "message": "Ecomm internal error detected (internal database error).\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 24281,
+  "type": "HOST\tIqsQueueMgr",
+  "message": "Ecomm internal error detected (no event element for event 3163).\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 21581,
+  "type": "HOST\tdbwserver",
+  "message": "\"Start processing image_set_id=1.2.3.4.5 num_fov=1 overlap=0 totSlices =47 num_slices=47 min FOV -433.109985 max FOV -433.109985\"\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 19278,
+  "type": "HOST\tscanRx",
+  "message": "Previous send operation error was part of a combined send and receive operation\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 17730,
+  "type": "HOST\timagecreate",
+  "message": "Image : image E10001/S1/I2 event EV_SCOUT_SEGMENT_AVAILABLE with status 200000028 \nEcomm send Failed. From <imagecreate> To <Event Router>\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 16448,
+  "type": "HOST\texamRxEnv",
+  "message": " A Communication Error has occurred in uifIpcSendRecvTubeStateRequest with seq_num = 8 and status = 200000018\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 16322,
+  "type": "HOST\texamRxEnv",
+  "message": "Failed to get thermal state from scanmgr. Trying after 5s.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 13273,
+  "type": "HOST\tUNKNOWN",
+  "message": "Detected ecomm disconnect from process uif_exam_rx_display_mgr\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 11344,
+  "type": "HOST\tscanRx",
+  "message": "logCopyForwardForNewSeries: Series Copy Forward for Pat.Ori Pat.Pos Anat.Ref is enabled\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 9928,
+  "type": "HOST\tdbwserver",
+  "message": "\"RSvr: Starting recon job for Exam Number: 10001, Series Number = 12, Current FOV 2 of 8, reconMethod = 3DIR, Matrix Size = 192, Number of Subsets = 32, FrameLocation = -315.390, OverlapSlice = 11, Correction = DECY\\ATTN\\SCAT\\DTIM\\RANSNG\\DCAL\\SLSENS\\NORM, state = ACTIVE.\"\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 9804,
+  "type": "HOST\tdbwserver",
+  "message": "\"RSvr: Starting recon job for Exam Number: 10001, Series Number = 13, Current FOV 3 of 8, reconMethod = 3DIR, Matrix Size = 192, Number of Subsets = 32, FrameLocation = -433.110, OverlapSlice = 11, Correction = DECY\\DTIM\\RANSNG\\DCAL\\SLSENS\\NORM, state = ACTIVE.\"\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 9768,
+  "type": "HOST\trecon_control",
+  "message": "Removing ISR for scan E10001/S1/S2 because we can't even make 1 image\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 7339,
+  "type": "HOST\tscanRx",
+  "message": "SIRx read of config files failed with status 0 within New Patient processing\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 7297,
+  "type": "HOST\tUNKNOWN",
+  "message": "Service name uif_autoview_1 is not known.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 6931,
+  "type": "HOST\tscanRx",
+  "message": "Found an invalid series number (1) in scan prescription.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 6826,
+  "type": "HOST\tbadchanmgr",
+  "message": "Exclusion Test - Row 31:2A, Channel 807, Module 26 Short to ground* PASSED CHECKS *.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 6764,
+  "type": "HOST\tUNKNOWN",
+  "message": "IPC failure caused by cupIpcConnect from uif_exam_rx_display_mgr to uif_autoview_1.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 6741,
+  "type": "HOST\tbadchanmgr",
+  "message": "Exclusion Test - Row 54:22B, Channel 570, Module 18 Short to ground* PASSED CHECKS *.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 6575,
+  "type": "HOST\tvisScript",
+  "message": "Status update: Start session 1, context 4:\n   exam=10001, series=3, seqnum=101, first img=1, numslices=775\n   slice-center=(6.200000,19.600000), slice-range=[-7.780000:-491.530000],\n   dfov=500.000000, slice-thickness=1.250000, gantry-tilt=0.000000\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 6048,
+  "type": "HOST\tvisScript",
+  "message": "Status update: Found film composer process: pid=11046\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5980,
+  "type": "HOST\tUNKNOWN",
+  "message": "DisplayMgrControl::displayMgrTimerExec() WARNING !! process with index 1 is currently in an unexpected state 0.\nThe manager will ignore the timed out event.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5945,
+  "type": "HOST\tscanfile_xfer",
+  "message": "Callback function for normal user callback already registered.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5722,
+  "type": "HOST\tUNKNOWN",
+  "message": "IPC failure caused by cupIpcConnect from uif_exam_rx_display_mgr to uif_volume_autoview.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5492,
+  "type": "HOST\tcjmMain",
+  "message": "\"Start processing image_set_id=1.2.3.4.5 num_fov=1 overlap=0 totSlices =71 num_slices=71 min FOV 128.529999 max FOV 128.529999\"\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5478,
+  "type": "HOST\tdevice_control",
+  "message": "All Plug n Play Devices are operational and ready for use.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5460,
+  "type": "HOST\tUNKNOWN",
+  "message": "Service name uif_cross_reference is not known.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5267,
+  "type": "HOST\tvisScript",
+  "message": "Status update: Attempting to start film composer\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5208,
+  "type": "HOST\tfwmgr",
+  "message": " Function: No system function reported\n Scan Type: Not scanning Scan: 0/0/0\n Scan Seq Id: 0\nFailure sending event 3253 using event router.\nThe event router received an event that had no receivers registered.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5050,
+  "type": "HOST\tcjmMain",
+  "message": "\"RSvr: Starting recon job for Exam Number: 10001, Series Number = 14, Current FOV 13 of 13, reconMethod = VPFX, Matrix Size = 256, Number of Subsets = 17, FrameLocation = -178.370, OverlapSlice = 16, Correction = DECY\\ATTN\\SCAT\\DTIM\\RANSNG\\DCAL\\SLSENS\\NORM, state = ACTIVE on compute3..\"\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 5049,
+  "type": "HOST\tcjmMain",
+  "message": "\"RSvr: Starting recon job for Exam Number: 10001, Series Number = 13, Current FOV 13 of 13, reconMethod = VPFX, Matrix Size = 256, Number of Subsets = 17, FrameLocation = -178.370, OverlapSlice = 16, Correction = DECY\\DTIM\\RANSNG\\DCAL\\SLSENS\\NORM, state = ACTIVE on compute2..\"\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 4808,
+  "type": "HOST\tUNKNOWN",
+  "message": "IPC failure caused by cupIpcConnect from uif_exam_rx_display_mgr to uif_cross_reference.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 4745,
+  "type": "HOST\tscanRx",
+  "message": "srx_sma_update_for_nonresumable_scan: A Failure had been detected while calling srx_sma_image_reallocate function.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 4714,
+  "type": "HOST\tdcserver",
+  "message": "Failure to get DCM event:  no event occured (104)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 4691,
+  "type": "HOST\tscanRx",
+  "message": "Localizer invalid for graphicRx.\n Localizer azimuth = 180\n Localizer landmarkuid = 1.2.3.4.5\n Prospective landmarkuid = 1.2.3.4.5\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 4512,
+  "type": "HOST\tscanmgr",
+  "message": "Exam: 10001 Monitor Series: 201 Diagnostic Series: 7. \nTransition out of Monitor phase successfully at 14:21:42. Starting first diag scan with AUTOSCAN ON.\nTransition to scan phase successfully at 14:21:42. It took 59.102 ms to kick off first diagnostic scan.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 4512,
+  "type": "HOST\tscanRx",
+  "message": "CT99 23358/1/1 not found in image management, cannot reallocate image space.\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ }
+]

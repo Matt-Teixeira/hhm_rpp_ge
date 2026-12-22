@@ -261,6 +261,54 @@ async function on_boot() {
       const job_id = uuidv4();
       await run_job(job_id, system, run_log);
     }
+
+    // GE CT insight stage (PLAN-CT-INSIGHTS.md §15): runs after every
+    // system's ingest has finished; off unless INSIGHT_ENABLED=true; logs to
+    // run_log; a stage failure is an ERROR event (run_outcome/v1: partial).
+    if (shell_value === "GE_CT") {
+      try {
+        const { run_ct_insight } = require("./insight");
+        await run_ct_insight(run_log, addLogEvent);
+      } catch (error) {
+        try {
+          await addLogEvent(E, run_log, "run_ct_insight", cat, null, error);
+        } catch (_) {
+          // the run log below must still be written
+        }
+      }
+    }
+
+    // GE CV insight stage (PLAN-CV-INSIGHTS.md §12): runs after every
+    // system's ingest has finished; off unless INSIGHT_CV_ENABLED=true; logs
+    // to run_log; a stage failure is an ERROR event (run_outcome/v1: partial).
+    if (shell_value === "GE_CV") {
+      try {
+        const { run_cv_insight } = require("./insight/cv");
+        await run_cv_insight(run_log, addLogEvent);
+      } catch (error) {
+        try {
+          await addLogEvent(E, run_log, "run_cv_insight", cat, null, error);
+        } catch (_) {
+          // the run log below must still be written
+        }
+      }
+    }
+
+    // GE MRI insight stage (PLAN-MRI-INSIGHTS.md §11): runs after every
+    // system's ingest has finished; off unless INSIGHT_MRI_ENABLED=true; logs
+    // to run_log; a stage failure is an ERROR event (run_outcome/v1: partial).
+    if (shell_value === "GE_MRI") {
+      try {
+        const { run_mri_insight } = require("./insight/mri");
+        await run_mri_insight(run_log, addLogEvent);
+      } catch (error) {
+        try {
+          await addLogEvent(E, run_log, "run_mri_insight", cat, null, error);
+        } catch (_) {
+          // the run log below must still be written
+        }
+      }
+    }
   } catch (error) {
     fatal_error = error;
     console.error(error);

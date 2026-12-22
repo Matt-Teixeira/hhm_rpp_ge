@@ -1,0 +1,66 @@
+[
+ {
+  "templates_seen": 16646,
+  "type": "HOST\tdcserver",
+  "message": "Sent:  2230/999 (DEST)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 11791,
+  "type": "HOST\tdcserver",
+  "message": "Sent:  29272/700 (DEST)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 9900,
+  "type": "HOST\tdcserver",
+  "message": "Sent:  2233/5 (DEST)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 3474,
+  "type": "HOST\tdcserver",
+  "message": "Sent:  15411/997/... (DEST)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 2670,
+  "type": "HOST\tdcserver",
+  "message": "Sent:  21884/997/... (DEST)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 2354,
+  "type": "HOST\tdcserver",
+  "message": "Sent:  2175 (DEST)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 1221,
+  "type": "HOST\tdcserver",
+  "message": "Sent:  29269/2 (DEST)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ },
+ {
+  "templates_seen": 860,
+  "type": "HOST\tdcserver",
+  "message": "Sent:  27652/999 (DEST)\n",
+  "exception_class": null,
+  "severity": null,
+  "ermes_number": null
+ }
+]

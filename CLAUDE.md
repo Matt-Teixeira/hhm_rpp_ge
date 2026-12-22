@@ -157,9 +157,34 @@ What it brought:
   take host/db/TLS from `utils/db/pg-env.js` (PGHOST family, fail-closed
   `PG_SSLMODE` CA verification) — the same code as `utils/db/pg-pool.js`.
 - `maintenance/` holds one-off tools already run on prod (CT gesys dedupe,
-  CV prev-tail backfill) and `create_insight_writer.js`, which appends a
-  generated password to `.env` — outside the fleet secret model; provisioning
-  `insight_writer` through pg_manage_v2 is the recommended route (owner's call).
+  CV prev-tail backfill) and the `insight_writer` tools below.
+- **`insight_writer`** (shared by GE and Philips insight). Created with
+  `maintenance/create_insight_writer.js` (owner decision 2026-12-22, pg_manage_v2
+  runbook C.1 item 17 / step 4.2.1), run from the server's clone as the schema
+  owner through the runbook's `insight_admin` helper: dry run, then `--apply`.
+  It sends only a SCRAM verifier and appends `INSIGHT_PG_*` to the clone's
+  `.env` without printing them.
+  Its privileges are **exactly** (maintenance/lib/writer_privileges.js): the
+  `GRANT ... TO insight_writer` statements of every *applied* migration
+  (read from the files, checksums checked), SELECT on the source tables the
+  stages read — `log.ge_ct_gesys`, `log.ge_cv_syserror`, `log.ge_mri_gesys`,
+  `log.philips_cv_eventlog`, `public.logfile_event_history_metadata`,
+  `public.systems`, `public.sites` (an absent one is skipped with a NOTE) —
+  USAGE on their schemas, and CONNECT. A seed copies `schema_migrations` but no
+  privileges and `run.js` skips applied versions (runbook C.2 item 66), so
+  `create_insight_writer.js` grants the applied migrations' set in the same
+  transaction, and `maintenance/insight_writer_grants.js` checks and repairs it
+  at any time: `verify` (read-only; exit 0 = exact, 1 = gaps, 2 = could not
+  check; it needs the schema owner, since the app role cannot read `insight`),
+  `apply` (dry run) / `apply --apply` (GRANTs the missing, REVOKEs extras inside
+  insight / the sources / schemas insight, log, public / this database;
+  refuses on anything outside that scope). Adding a GRANT to a new migration is
+  all a new table needs. A new source table goes in `SOURCES` there.
+- **Statement statistics**: every session that runs GRANT / REVOKE / CREATE
+  ROLE — `run.js up|down|roundtrip`, `insight_writer_grants.js apply`,
+  `create_insight_writer.js` — starts with `pg_stat_statements.track_utility=off`
+  and checks it before the first statement (superuser only: anyone else is
+  refused at connect). Never pipe a role or grant script into `psql`.
 - `REVIEW-*.md` in the repo root are the pre-docker review records.
 
 Tests: `npm test` (node:test; no DB, no network needed) — run it in the image:

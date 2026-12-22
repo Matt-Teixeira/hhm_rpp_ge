@@ -34,7 +34,6 @@
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const crypto = require("crypto");
 const readline = require("readline");
 const { execFileSync } = require("child_process");
 
@@ -44,6 +43,7 @@ const pgp = require("pg-promise")({ noWarnings: true });
 const { scanSql } = require("./lib/sqlscan");
 const cat = require("./lib/catalog");
 const { philips_gate } = require("./lib/philips_gate");
+const { loadMigrations, checkApplied } = require("./lib/files");
 const { pgTarget, pgLogin } = require("../utils/db/pg-env");
 
 const MIG_DIR = __dirname;
@@ -72,32 +72,8 @@ const hr = () => out("-".repeat(72));
 const fail = (msg) => { const e = new Error(msg); e.safeguard = true; return e; };
 
 // ----------------------------------------------------------- migrations
-function sha256(s) {
-  return crypto.createHash("sha256").update(s).digest("hex");
-}
-
-function loadMigrations() {
-  const files = fs.readdirSync(MIG_DIR).filter((f) => /^\d{3}_[a-z0-9_]+(\.down)?\.sql$/.test(f));
-  const byVer = new Map();
-  for (const f of files) {
-    const m = /^(\d{3})_([a-z0-9_]+?)(\.down)?\.sql$/.exec(f);
-    const v = parseInt(m[1], 10);
-    const e = byVer.get(v) || { version: v, name: m[2] };
-    if (e.name !== m[2]) throw fail(`version ${m[1]} has two names: ${e.name} / ${m[2]}`);
-    e[m[3] ? "downFile" : "upFile"] = f;
-    byVer.set(v, e);
-  }
-  const migs = [...byVer.values()].sort((a, b) => a.version - b.version);
-  migs.forEach((m, i) => {
-    if (m.version !== i + 1) throw fail(`migration versions must be contiguous from 001 (found ${m.version} at position ${i + 1})`);
-    if (!m.upFile || !m.downFile) throw fail(`migration ${m.version} needs both ${m.version}_${m.name}.sql and .down.sql`);
-    m.upSql = fs.readFileSync(path.join(MIG_DIR, m.upFile), "utf8");
-    m.downSql = fs.readFileSync(path.join(MIG_DIR, m.downFile), "utf8");
-    m.checksum = sha256(m.upSql);
-    m.downChecksum = sha256(m.downSql);
-  });
-  return migs;
-}
+// loadMigrations / sha256 / checkApplied: migrations/lib/files.js (shared with
+// maintenance/insight_writer_grants.js).
 
 function scanAll(migs) {
   const errors = [];
@@ -115,7 +91,11 @@ function scanAll(migs) {
 // operator supplies the admin login for this run only, e.g.
 //   docker compose run --rm -e PGUSER=<admin> -e PGPASSWORD app_tools node migrations/run.js status
 // (a bare `-e PGPASSWORD` passes it from the calling shell; never in .env).
-function connect(statementTimeout) {
+// executing = the command runs migration SQL (GRANTs to insight_writer among
+// it): pg_stat_statements must not record those statements, so the session
+// starts with track_utility off. Only a superuser may set it; anyone else is
+// refused at connect, before any statement (fail closed).
+function connect(statementTimeout, { executing = false } = {}) {
   const t = pgTarget();
   const login = pgLogin();
   if (!t.host || !t.database || !login.user) throw fail("PGHOST / PGDATABASE / PGUSER not set (.env, or -e for this run)");
@@ -129,6 +109,7 @@ function connect(statementTimeout) {
       `-c statement_timeout=${statementTimeout}`,
       "-c idle_in_transaction_session_timeout=300000",
       "-c search_path=pg_catalog,pg_temp",
+      ...(executing ? ["-c pg_stat_statements.track_utility=off"] : []),
     ].join(" "),
   });
 }
@@ -145,14 +126,7 @@ async function readState(conn, migs) {
                                     to_regclass('insight.schema_migrations') IS NOT NULL AS has_table`);
   if (st.has_schema && !st.has_table) throw fail("schema insight exists but insight.schema_migrations does not: unknown state, refusing");
   const rows = st.has_table ? await conn.any("SELECT * FROM insight.schema_migrations ORDER BY version") : [];
-  rows.forEach((r, i) => {
-    if (r.version !== i + 1) throw fail(`insight.schema_migrations is not contiguous (row ${i + 1} is version ${r.version})`);
-    const m = migs.find((x) => x.version === r.version);
-    if (!m) throw fail(`version ${r.version} is applied in the DB but has no file here`);
-    if (m.name !== r.name) throw fail(`version ${r.version}: DB name ${r.name} != file name ${m.name}`);
-    if (m.checksum !== r.checksum) throw fail(`version ${r.version}: ${m.upFile} changed since it was applied (checksum mismatch). Write a new migration instead.`);
-    if (m.downChecksum !== r.down_checksum) throw fail(`version ${r.version}: ${m.downFile} changed since it was applied (checksum mismatch)`);
-  });
+  checkApplied(rows, migs);
   return { applied: rows.length, rows };
 }
 
@@ -223,7 +197,8 @@ async function main() {
   }
   if (args.cmd === "scan") return 0;
 
-  const db = connect(args.statementTimeout);
+  const executing = ["up", "down", "roundtrip"].includes(args.cmd);
+  const db = connect(args.statementTimeout, { executing });
   let prompter = null;
   try {
     // 2. target confirmation
@@ -235,6 +210,11 @@ async function main() {
     out(`    user     : ${t.usr}`);
     out(`    server   : PostgreSQL ${t.version}`);
     out(`    session  : lock_timeout=${t.lock_timeout} statement_timeout=${t.statement_timeout} search_path=${t.search_path}`);
+    if (executing) {
+      const tu = await db.one("SELECT current_setting('pg_stat_statements.track_utility', true) AS v");
+      if (tu.v !== "off") throw fail(`pg_stat_statements.track_utility is '${tu.v}' in this session, expected 'off': refusing to run GRANT statements`);
+      out("    stats    : pg_stat_statements.track_utility=off (GRANT statements are not recorded)");
+    }
     const mode = args.cmd === "status" ? "STATUS (read-only)" : args.apply ? "APPLY (will COMMIT)" : "DRY RUN (BEGIN ... ROLLBACK)";
     out(`    mode     : ${args.cmd} — ${mode}`);
 

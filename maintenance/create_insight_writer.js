@@ -1,24 +1,30 @@
 #!/usr/bin/env node
 "use strict";
-// Create the limited login `insight_writer` (PLAN-CT-INSIGHTS.md §10, §12).
+// Create the limited login `insight_writer` (PLAN-CT-INSIGHTS.md §10, §12)
+// with exactly its expected privileges.
 //
-// Run ON THE PRODUCTION SERVER (vm-debian), from the repo root, as the
-// operator:
-//   node maintenance/create_insight_writer.js            # dry run (BEGIN ... ROLLBACK)
-//   node maintenance/create_insight_writer.js --apply    # commit, then write .env
+// Run from the server's hhm_rpp_ge clone as the insight schema owner, through
+// pg_manage_v2 runbook 4.2.1's insight_admin helper:
+//   insight_admin maintenance/create_insight_writer.js            # dry run (BEGIN ... ROLLBACK)
+//   insight_admin maintenance/create_insight_writer.js --apply    # commit, then write .env
 //
-// What the role can do: LOGIN; SELECT on log.ge_ct_gesys, public.systems,
-// public.sites. Its insight.* rights come from migration 003 (versioned
-// with the schema). Nothing else: no superuser/createdb/createrole/
-// replication/bypassrls, and the script refuses to commit if the role
-// would hold any write/DDL privilege outside insight (including via PUBLIC)
-// or could execute any SECURITY DEFINER function outside pg_catalog.
-// Read-only grants PUBLIC already has (e.g. pg_stat_statements) are listed.
+// What the role gets, in the same transaction as CREATE ROLE
+// (maintenance/lib/writer_privileges.js): the GRANTs of every migration
+// already applied here (so a server seeded with schema_migrations rows but
+// no privileges gets them too: runbook C.2 item 66), SELECT on every source
+// table the insight stages read that exists here, USAGE on their schemas,
+// CONNECT. Migrations applied later grant their own (migrations/run.js);
+// maintenance/insight_writer_grants.js verify / apply checks and repairs the
+// set at any time. Nothing else: no superuser/createdb/createrole/
+// replication/bypassrls, and the script refuses to commit if the role would
+// hold any write/DDL privilege outside insight (including via PUBLIC) or
+// could execute any SECURITY DEFINER function outside pg_catalog.
 //
-// Secret handling: the password is generated here, sent to the server
-// only as a SCRAM-SHA-256 verifier (never plaintext, so statement logging
-// can't capture it), and written only to this checkout's .env as
-// INSIGHT_PG_USER / INSIGHT_PG_PW. It is never printed.
+// Secret handling: the password is generated here, sent to the server only
+// as a SCRAM-SHA-256 verifier (never plaintext), in a session with
+// pg_stat_statements.track_utility off (so the statement text, verifier
+// included, is not recorded there), and written only to this checkout's
+// .env as INSIGHT_PG_USER / INSIGHT_PG_PW. It is never printed.
 
 const fs = require("fs");
 const path = require("path");
@@ -30,57 +36,33 @@ const ENV_PATH = path.join(REPO, ".env");
 require("dotenv").config({ path: ENV_PATH });
 const pgp = require("pg-promise")({ noWarnings: true });
 
-const ROLE = "insight_writer";
-const SOURCE_TABLES = ["log.ge_ct_gesys", "public.systems", "public.sites"];
-
-const out = (...s) => console.log(...s);
-const hr = () => out("-".repeat(72));
-const fail = (m) => Object.assign(new Error(m), { safeguard: true });
-
 const { scramVerifier } = require("./lib/scram");
 const { pgTarget, pgLogin } = require("../utils/db/pg-env");
+const { loadMigrations, checkApplied } = require("../migrations/lib/files");
+const W = require("./lib/writer_privileges");
 
-function connect(user, password) {
-  return pgp({
-    ...pgTarget(),
-    user, password, max: 1, application_name: "create_insight_writer",
-    options: "-c lock_timeout=5000 -c statement_timeout=60000",
-  });
+const ROLE = W.ROLE;
+const ADVISORY_KEY = "insight_schema_migrations"; // = migrations/run.js
+const out = (...s) => console.log(...s);
+const hr = () => out("-".repeat(72));
+const fail = W.fail;
+
+// The admin session: statement statistics off (superuser only: anyone else is
+// refused at connect, before any statement).
+function connect(user, password, { admin = true } = {}) {
+  const opts = ["-c lock_timeout=5000", "-c statement_timeout=60000"];
+  if (admin) opts.push(W.TRACK_UTILITY_OPTION);
+  return pgp({ ...pgTarget(), user, password, max: 1, application_name: "create_insight_writer", options: opts.join(" ") });
 }
 
-// Every privilege the role holds outside insight that isn't the expected
-// SELECT on the three source tables. Must be empty.
-const UNEXPECTED_PRIVS_SQL = `
-  WITH rels AS (
-    SELECT c.oid, n.nspname, c.relname, c.relkind
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind IN ('r','p','v','m','f','S')
-      AND n.nspname NOT IN ('pg_catalog','information_schema','insight') AND n.nspname !~ '^pg_(toast|temp)'
-  ), privs AS (
-    SELECT r.nspname || '.' || r.relname AS obj, p.priv
-    FROM rels r
-    CROSS JOIN unnest(CASE WHEN r.relkind = 'S' THEN ARRAY['USAGE','UPDATE']
-                           ELSE ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] END) AS p(priv)
-    WHERE CASE WHEN r.relkind = 'S' THEN has_sequence_privilege($1, r.oid, p.priv)
-               ELSE has_table_privilege($1, r.oid, p.priv) END
-  )
-  SELECT obj, priv FROM privs
-  WHERE NOT (priv = 'SELECT' AND obj = ANY($2::text[]))
-  UNION ALL
-  SELECT 'schema ' || nspname, 'CREATE' FROM pg_namespace
-  WHERE has_schema_privilege($1, oid, 'CREATE') AND nspname NOT IN ('pg_catalog','information_schema') AND nspname !~ '^pg_(toast|temp)'
-  ORDER BY 1, 2`;
-
-// SECURITY DEFINER functions run with their owner's rights, so EXECUTE on
-// one could let the role write outside insight (review F2). SECURITY INVOKER
-// functions run with the caller's own (limited) rights and are harmless.
-const DEFINER_FUNCS_SQL = `
-  SELECT n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS fn,
-         pg_get_userbyid(p.proowner) AS owner
-  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-  WHERE p.prosecdef AND has_function_privilege($1, p.oid, 'EXECUTE')
-    AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-  ORDER BY 1`;
+// The role's fixed attributes. $1 = the SCRAM verifier (shown masked).
+const ROLE_STATEMENTS = [
+  [`CREATE ROLE ${ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT CONNECTION LIMIT 5 PASSWORD $1`, "verifier"],
+  [`ALTER ROLE ${ROLE} SET statement_timeout = '5min'`],
+  [`ALTER ROLE ${ROLE} SET lock_timeout = '5s'`],
+  [`ALTER ROLE ${ROLE} SET idle_in_transaction_session_timeout = '5min'`],
+];
+const shown = (q) => q.replace("$1", "'SCRAM-SHA-256$4096:<generated verifier>'");
 
 async function main() {
   const apply = process.argv.includes("--apply");
@@ -90,6 +72,7 @@ async function main() {
   const envText = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, "utf8") : "";
   if (/^\s*INSIGHT_PG_(USER|PW)\s*=/m.test(envText)) throw fail(".env already has INSIGHT_PG_USER/INSIGHT_PG_PW: refusing (role already set up?)");
 
+  const migs = loadMigrations();
   const login = pgLogin();
   const db = connect(login.user, login.password);
   try {
@@ -99,11 +82,10 @@ async function main() {
     hr();
     out(`target : database=${t.db} host=${pgTarget().host} (${t.addr}) user=${t.usr}`);
     out(`action : create role ${ROLE} — ${apply ? "APPLY (will COMMIT, then write .env)" : "DRY RUN (BEGIN ... ROLLBACK)"}`);
-    if (t.role_exists) throw fail(`role ${ROLE} already exists`);
+    await W.assertTrackUtilityOff(db);
+    out("stats  : pg_stat_statements.track_utility=off (CREATE ROLE / GRANT statements are not recorded)");
+    if (t.role_exists) throw fail(`role ${ROLE} already exists (check or repair its privileges with maintenance/insight_writer_grants.js)`);
     if (!t.rolcreaterole) throw fail(`${t.usr} lacks CREATEROLE`);
-    for (const tbl of SOURCE_TABLES) {
-      if (!(await db.one("SELECT to_regclass($1) IS NOT NULL AS x", [tbl])).x) throw fail(`${tbl} not found`);
-    }
 
     const rl = readline.createInterface({ input: process.stdin, terminal: false });
     const it = rl[Symbol.asyncIterator]();
@@ -123,43 +105,32 @@ async function main() {
 
     const password = crypto.randomBytes(30).toString("base64url"); // 40 chars, URL/.env safe
     const verifier = scramVerifier(password);
-    const db_ident = pgp.as.name(t.db);
-    const statements = [
-      [`CREATE ROLE ${ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT CONNECTION LIMIT 5 PASSWORD $1`, [verifier]],
-      [`ALTER ROLE ${ROLE} SET statement_timeout = '5min'`],
-      [`ALTER ROLE ${ROLE} SET lock_timeout = '5s'`],
-      [`ALTER ROLE ${ROLE} SET idle_in_transaction_session_timeout = '5min'`],
-      [`GRANT CONNECT ON DATABASE ${db_ident} TO ${ROLE}`],
-      [`GRANT USAGE ON SCHEMA log, public TO ${ROLE}`],
-      [`GRANT SELECT ON ${SOURCE_TABLES.join(", ")} TO ${ROLE}`],
-    ];
+    let readable = null;
     await db.task(async (c) => {
       await c.none("BEGIN");
       try {
+        await c.one("SELECT pg_advisory_xact_lock(hashtext($1)::bigint) AS l", [ADVISORY_KEY]);
+        await W.assertTrackUtilityOff(c);
         hr();
-        for (const [q, v] of statements) {
-          await c.none(q, v);
-          out(`  ok  ${q.replace("$1", "'SCRAM-SHA-256$4096:<generated verifier>'")}`);
+        for (const [q, v] of ROLE_STATEMENTS) {
+          await c.none(q, v ? [verifier] : undefined);
+          out(`  ok  ${shown(q)}`);
         }
-        const extra = await c.any(UNEXPECTED_PRIVS_SQL, [ROLE, SOURCE_TABLES]);
-        // Reads granted to PUBLIC (e.g. pg_stat_statements views) don't threaten
-        // "write only to insight"; any write/DDL privilege does.
-        const reads = extra.filter((b) => b.priv === "SELECT");
-        const bad = extra.filter((b) => b.priv !== "SELECT");
-        if (reads.length) out(`  info read-only grants inherited outside the source tables (PUBLIC): ${reads.map((b) => b.obj).join(", ")}`);
-        if (bad.length) {
-          bad.slice(0, 20).forEach((b) => out(`  UNEXPECTED ${b.priv} on ${b.obj}`));
-          throw fail(`${ROLE} would hold ${bad.length} write/DDL privilege(s) outside insight (e.g. via PUBLIC): not committing`);
+        // Exactly the expected privileges, from the applied migrations and the sources.
+        const ev = await W.evaluate(c, { migs, checkApplied });
+        W.report(ev).forEach((l) => out(`  ${l}`));
+        if (ev.diff.outside.length || ev.diff.absent.length) throw fail("OUTSIDE / ABSENT items above: not committing");
+        await W.applyStatements(c, W.planStatements(ev.diff), out);
+        const after = await W.evaluate(c, { migs, checkApplied });
+        const v = W.verdict(after);
+        if (!v.ok) {
+          W.report(after).forEach((l) => out(`  after: ${l}`));
+          throw fail(`${ROLE} would not hold exactly the expected privileges (${v.gaps} gap(s)): not committing`);
         }
-        const definer = await c.any(DEFINER_FUNCS_SQL, [ROLE]);
-        if (definer.length) {
-          definer.slice(0, 20).forEach((d) => out(`  UNEXPECTED EXECUTE on SECURITY DEFINER ${d.fn} (owner ${d.owner})`));
-          throw fail(`${ROLE} could execute ${definer.length} SECURITY DEFINER function(s): not committing`);
-        }
+        if (after.effectiveReads.length) out(`  info read-only access outside the sources (PUBLIC): ${after.effectiveReads.map((r) => r.obj).join(", ")}`);
         out("  ok  no executable SECURITY DEFINER functions outside pg_catalog");
-        const ok = await c.one(`SELECT bool_and(has_table_privilege($1, t, 'SELECT')) AS sel FROM unnest($2::text[]) t`, [ROLE, SOURCE_TABLES]);
-        if (!ok.sel) throw fail("SELECT on source tables not effective");
-        out("  ok  privilege check: SELECT on the 3 source tables; no write/DDL privilege anywhere outside insight (checked every table, view, sequence and schema)");
+        out(`  ok  privilege check: exactly ${after.expected.size} expected privileges (applied migrations 001..${String(after.applied).padStart(3, "0")}, ${after.presentSources.size} source tables, CONNECT); no write/DDL privilege anywhere outside insight`);
+        readable = [...after.presentSources][0] || null;
         await c.none(apply ? "COMMIT" : "ROLLBACK");
         out(apply ? "  COMMIT" : "  ROLLBACK (dry run): nothing persisted");
       } catch (e) {
@@ -173,12 +144,13 @@ async function main() {
       return;
     }
 
-    // Prove the credential works and is read-only outside insight, as the new role itself.
-    const w = connect(ROLE, password);
+    // Prove the credential works, as the new role itself (no admin options).
+    const w = connect(ROLE, password, { admin: false });
     try {
-      const r = await w.one(`SELECT current_user AS usr, (SELECT count(*) FROM (SELECT 1 FROM log.ge_ct_gesys LIMIT 1) x)::int AS can_read,
-                                    current_setting('statement_timeout') AS st`);
-      out(`  ok  logged in as ${r.usr}; read log.ge_ct_gesys: ${r.can_read === 1 ? "yes" : "no rows"}; statement_timeout=${r.st}`);
+      const r = await w.one(`SELECT current_user AS usr, current_setting('statement_timeout') AS st`);
+      let can = "no source table here";
+      if (readable) can = `${readable}: ${(await w.one(`SELECT count(*)::int AS n FROM (SELECT 1 FROM ${readable} LIMIT 1) x`)).n === 1 ? "yes" : "no rows"}`;
+      out(`  ok  logged in as ${r.usr}; read ${can}; statement_timeout=${r.st}`);
     } finally {
       await w.$pool.end();
     }
@@ -186,16 +158,19 @@ async function main() {
     fs.appendFileSync(ENV_PATH, `${sep}\n# insight pipeline login (created ${new Date().toISOString()} by maintenance/create_insight_writer.js)\nINSIGHT_PG_USER="${ROLE}"\nINSIGHT_PG_PW="${password}"\n`);
     hr();
     out(`APPLIED. INSIGHT_PG_USER / INSIGHT_PG_PW appended to ${ENV_PATH} (password not shown).`);
-    out("Next: apply migration 003 (grants insight.* rights): node migrations/run.js up --apply");
+    out("Next: migrations/run.js status, then up for any pending versions (each grants its own); then maintenance/insight_writer_grants.js verify.");
   } finally {
     await db.$pool.end();
   }
 }
 
-main()
-  .catch((e) => {
-    hr();
-    console.error(e.safeguard ? `ABORTED: ${e.message}` : `ERROR: ${e.stack || e.message}`);
-    process.exitCode = 1;
-  })
-  .finally(() => pgp.end());
+if (require.main === module) {
+  main()
+    .catch((e) => {
+      hr();
+      console.error(e.safeguard ? `ABORTED: ${e.message}` : `ERROR: ${e.message}`);
+      process.exitCode = 1;
+    });
+}
+
+module.exports = { ROLE_STATEMENTS, shown, connect };

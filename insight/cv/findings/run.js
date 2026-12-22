@@ -54,6 +54,7 @@ const MIN_SCHEMA_VERSION_APPLY = 8; // + 008: findings views split by source (C3
 const STALE_DAYS = 7;
 const INCREMENTAL_STEPS = [-28, -21, -14, -7, 0];
 
+const REHEARSAL_TX_MODE = new pgp.txMode.TransactionMode({ tiLevel: pgp.txMode.isolationLevel.repeatableRead });
 const FINDINGS_CS = new pgp.helpers.ColumnSet([
   "system_id", "finding_key", { name: "opened_at", cast: "timestamptz" }, "source", "status", "severity",
   { name: "window_start", cast: "timestamptz" }, { name: "window_end", cast: "timestamptz" }, "observed", "baseline",
@@ -218,7 +219,9 @@ async function run_findings(db, { mode, replay = false, systems = null, today, r
       };
 
       if (mode === "rehearse") {
-        return await conn.tx(async (t) => {
+        // REPEATABLE READ (as GE MRI): one snapshot, so another source committing meanwhile (the Philips CV findings
+        // step, most runs) cannot change the before / after fingerprints of the other sources.
+        return await conn.tx({ mode: REHEARSAL_TX_MODE }, async (t) => {
           const before = await t.one(COUNTS_SQL);
           const others_before = await t.one(OTHERS_SQL);
           log(`before (inside the transaction): ${JSON.stringify(before)}`);

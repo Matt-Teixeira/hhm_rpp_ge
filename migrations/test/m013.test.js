@@ -141,7 +141,7 @@ test("013 keys and checks: source-row identity, metric lists per table, value ru
   assert.ok(f.includes("FOREIGN KEY (system_id, capture_datetime) REFERENCES insight.philips_mri_captures (system_id, capture_datetime)"));
   assert.ok(f.includes("PRIMARY KEY (system_id, source, event_hash)"));
   assert.ok(f.includes("event_hash bytea NOT NULL CHECK (octet_length(event_hash) = 32)"));
-  assert.ok(f.includes("(source = 'rmmu_magnet' AND metric_key = 'pmr.magnet_event' AND value_num IS NULL) OR (source = 'stt_magnet' AND metric_key = 'pmr.magnet_selftest' AND value_num IN (0, 1))"));
+  assert.ok(f.includes("(source = 'rmmu_magnet' AND metric_key = 'pmr.magnet_event' AND value_num IS NULL) OR (source = 'stt_magnet' AND metric_key = 'pmr.magnet_selftest' AND value_num IS NOT NULL AND value_num IN (0, 1))"));
   assert.ok(f.includes("CONSTRAINT philips_mri_daily_pmr_metric CHECK (metric_key LIKE 'pmr.%')"));
   assert.ok(f.includes("value_p95 double precision"));
   assert.ok(f.includes("CHECK (dim_key LIKE '%|%')"));

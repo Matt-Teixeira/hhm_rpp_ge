@@ -163,7 +163,7 @@ CREATE TABLE insight.philips_mri_magnet_facts (
   PRIMARY KEY (system_id, source, event_hash),
   CONSTRAINT philips_mri_magnet_facts_kind CHECK (
     (source = 'rmmu_magnet' AND metric_key = 'pmr.magnet_event' AND value_num IS NULL) OR
-    (source = 'stt_magnet' AND metric_key = 'pmr.magnet_selftest' AND value_num IN (0, 1)))
+    (source = 'stt_magnet' AND metric_key = 'pmr.magnet_selftest' AND value_num IS NOT NULL AND value_num IN (0, 1)))
 );
 CREATE INDEX philips_mri_magnet_facts_sys_local_idx ON insight.philips_mri_magnet_facts (system_id, metric_key, host_local);
 COMMENT ON TABLE insight.philips_mri_magnet_facts IS

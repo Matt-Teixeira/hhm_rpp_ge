@@ -103,5 +103,6 @@ test("001-011 are unchanged: 010 and 011 as applied on prod (insight.schema_migr
   assert.strictEqual(sha("011_philips_cv_viewer_views.down.sql"), "77caee3045bf23f948e32c3a7e366575de9be67ad60c00dcd12cfacc04140afe");
   assert.strictEqual(sha("010_philips_cv_schema.sql"), "fe7b0e224d28c0628d5d7abede1693c87b74e3e99ffa0325b8adc7b344155e00");
   const versions = fs.readdirSync(dir).filter((f) => /^\d{3}_.*\.sql$/.test(f) && !f.endsWith(".down.sql")).map((f) => f.slice(0, 3)).sort();
-  assert.deepStrictEqual(versions, ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012"], "012 is the only new migration");
+  // 012 was the only new migration when it was written; later ones are pinned by their own tests (m013.test.js)
+  assert.deepStrictEqual(versions.filter((v) => v <= "012"), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012"], "012 is the only new migration");
 });

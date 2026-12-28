@@ -5,8 +5,8 @@
 //
 // A family is a key's first segment: 'tube' in 'tube.mas_total' (metric keys, '.'), 'tube' in
 // 'tube_rotor_instability' (finding keys, '_'). Every other modality keys its rows under its own
-// prefix (GE CV cv. / cv_, GE MRI mri. / mri_, Philips CV pcv. / pcv_, Philips CT pct. / pct_), so their
-// rows are outside CT's families and a new modality needs no change here.
+// prefix (GE CV cv. / cv_, GE MRI mri. / mri_, Philips CV pcv. / pcv_, Philips CT pct. / pct_, Philips MRI
+// pmr. / pmr_), so their rows are outside CT's families and a new modality needs no change here.
 //
 // Why families and not CT's exact keys: a stale or stray row inside a CT family (e.g. a removed rule's
 // 'tube.old_metric') is still counted, so the catalog checks still fail on it, as they did before.
@@ -25,7 +25,7 @@ const finding_family = (key) => key.split("_")[0];
 
 // The other modalities' prefixes known today. Not used to select anything: the tests assert they are
 // disjoint from CT's families, so a CT rule can never be keyed into another modality's space.
-const OTHER_PREFIXES = Object.freeze(["cv", "mri", "pcv", "pct"]);
+const OTHER_PREFIXES = Object.freeze(["cv", "mri", "pcv", "pct", "pmr"]);
 
 // SQL predicates, bound to a parameter holding the family list (pg-promise formats a JS array as ARRAY[...]).
 // split_part, '=' and ANY: no LIKE, no backslash, nothing that depends on standard_conforming_strings.

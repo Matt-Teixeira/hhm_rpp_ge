@@ -161,12 +161,20 @@ test("013 grants: DML on the six tables and the sequence to insight_writer only;
   assert.deepStrictEqual(revokes.sort(), grants.map((g) => g.replace(/^GRANT/, "REVOKE").replace(/ TO insight_writer;$/, " FROM insight_writer;")).sort());
 });
 
+// The Philips MRI job rows go with the tables (Codex MRI round 2 P2-3): exactly this statement, nothing else of job_state.
+const JOB_ROWS = "DELETE FROM insight.job_state WHERE job_name LIKE 'philips\\_mri\\_%';";
+
+test("013 down deletes the philips_mri_* job_state rows (one exact statement), nothing else of job_state", () => {
+  assert.strictEqual(DOWN.split("\n").filter((l) => l === JOB_ROWS).length, 1);
+  assert.strictEqual((code_of(DOWN).match(/\bjob_state\b/g) || []).length, 1);
+});
+
 test("013 down drops exactly the six tables, then deletes exactly the 16 catalog rows; no CASCADE", () => {
   const down = scanSql(DOWN, { filename: "013_philips_mri_schema.down.sql" });
   assert.deepStrictEqual(down.errors, []);
   assert.deepStrictEqual(down.creates, []);
   assert.deepStrictEqual(down.netDrops.map((d) => d.name).sort(), [...TABLES].sort());
-  const code = code_of(DOWN);
+  const code = code_of(DOWN.split("\n").filter((l) => l !== JOB_ROWS).join("\n"));
   assert.doesNotMatch(code, /\bCASCADE\b|\bge_ct_|\bge_cv_|\bge_mri_|\bphilips_cv_|\bfindings\b|\bjob_state\b|\bapi\./);
   const drops = [...DOWN.matchAll(/^DROP TABLE (insight\.\w+);/gm)].map((m) => m[1]);
   assert.ok(drops.indexOf("insight.philips_mri_tallies") < drops.indexOf("insight.philips_mri_captures"), "tallies (FK) before captures");

@@ -54,17 +54,21 @@ function connect(cmd) {
   return pgp({ ...pgTarget(), ...pgLogin(), max: 1, application_name: `insight_writer_grants_${cmd}`, options: opts.join(" ") });
 }
 
-async function ask(q) {
+// One reader for all the prompts (as migrations/run.js): piped answers arrive
+// together, and a reader per question would drop those after the first.
+function makePrompter() {
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
-  try {
-    process.stdout.write(q);
-    const { value, done } = await rl[Symbol.asyncIterator]().next();
-    if (done) throw W.fail("no input: aborted");
-    if (!process.stdin.isTTY) out(value);
-    return value.trim();
-  } finally {
-    rl.close();
-  }
+  const it = rl[Symbol.asyncIterator]();
+  return {
+    async ask(q) {
+      process.stdout.write(q);
+      const { value, done } = await it.next();
+      if (done) throw W.fail("no input: aborted");
+      if (!process.stdin.isTTY) out(value);
+      return value.trim();
+    },
+    close: () => rl.close(),
+  };
 }
 
 async function main() {
@@ -91,8 +95,13 @@ async function main() {
 
     await W.assertTrackUtilityOff(db);
     out("stats  : pg_stat_statements.track_utility=off (GRANT/REVOKE statements are not recorded)");
-    if ((await ask("Type the database name to continue: ")) !== t.db) throw W.fail("database name mismatch: aborted");
-    if (args.apply && (await ask("This changes insight_writer's privileges. Type APPLY to continue: ")) !== "APPLY") throw W.fail("not confirmed: aborted");
+    const prompter = makePrompter();
+    try {
+      if ((await prompter.ask("Type the database name to continue: ")) !== t.db) throw W.fail("database name mismatch: aborted");
+      if (args.apply && (await prompter.ask("This changes insight_writer's privileges. Type APPLY to continue: ")) !== "APPLY") throw W.fail("not confirmed: aborted");
+    } finally {
+      prompter.close();
+    }
 
     await db.task(async (c) => {
       await c.none("BEGIN");

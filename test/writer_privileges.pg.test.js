@@ -27,8 +27,8 @@ test("insight_writer on a real PostgreSQL 16", { skip: host ? false : "TEST_PG_H
   assert.strictEqual((await db.one("SELECT current_database() AS d")).d, DB);
 
   // A repo script as an operator runs it: each answer is typed when its prompt
-  // appears. The environment wins over .env.
-  const run = (args, answers = []) => new Promise((resolve, reject) => {
+  // appears, or all are piped at once. The environment wins over .env.
+  const run = (args, answers = [], { piped = false } = {}) => new Promise((resolve, reject) => {
     const p = spawn(process.execPath, args, {
       cwd: REPO,
       env: { ...process.env, PGHOST: host, PGPORT: "5432", PGDATABASE: DB, PGUSER: "postgres", PGPASSWORD: password, PG_SSLMODE: "disable", INSIGHT_WRITER_PW: "x".repeat(40) },
@@ -36,9 +36,10 @@ test("insight_writer on a real PostgreSQL 16", { skip: host ? false : "TEST_PG_H
     let text = "";
     let asked = 0;
     p.stdin.on("error", () => {}); // the script may exit without reading
+    if (piped) p.stdin.end(answers.map((a) => `${a}\n`).join(""));
     p.stdout.on("data", (d) => {
       text += d;
-      while ((text.match(/ to continue[^\n]*?: /g) || []).length > asked && asked < answers.length) p.stdin.write(`${answers[asked++]}\n`);
+      while (!piped && (text.match(/ to continue[^\n]*?: /g) || []).length > asked && asked < answers.length) p.stdin.write(`${answers[asked++]}\n`);
     });
     p.stderr.on("data", (d) => { text += d; });
     p.on("error", reject);
@@ -116,5 +117,19 @@ test("insight_writer on a real PostgreSQL 16", { skip: host ? false : "TEST_PG_H
     assert.match(r.text, /REVOKE CREATE ON SCHEMA log FROM insight_writer/);
     assert.strictEqual((await grants("verify")).code, 0);
     assert.match((await grants("apply")).text, /nothing to do/);
+  });
+
+  await t.test("apply --apply takes piped answers; a missing or wrong one changes nothing", async () => {
+    const args = ["maintenance/insight_writer_grants.js", "apply", "--apply"];
+    await db.none("REVOKE INSERT ON insight.ge_ct_facts FROM insight_writer");
+    for (const [answers, why] of [[[DB], /no input: aborted/], [[DB, "no"], /not confirmed: aborted/], [["other", "APPLY"], /database name mismatch/]]) {
+      const r = await run(args, answers, { piped: true });
+      assert.strictEqual(r.code, 2, r.text);
+      assert.match(r.text, why);
+    }
+    assert.strictEqual((await grants("verify")).code, 1, "still missing");
+    const r = await run(args, [DB, "APPLY"], { piped: true });
+    assert.strictEqual(r.code, 0, r.text);
+    assert.strictEqual((await grants("verify")).code, 0);
   });
 });

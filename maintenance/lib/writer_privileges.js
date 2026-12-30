@@ -226,7 +226,7 @@ const CURRENT_SQL = `
   SELECT 'member of', g.rolname, 'MEMBER', m.admin_option
   FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid WHERE m.member = (SELECT oid FROM r)
   UNION ALL
-  SELECT 'default acl', pg_get_userbyid(d.defaclrole) || ' ' || d.defaclobjtype, a.privilege_type, a.is_grantable
+  SELECT 'default acl', pg_get_userbyid(d.defaclrole) || ' ' || d.defaclobjtype::text, a.privilege_type, a.is_grantable
   FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a WHERE a.grantee = (SELECT oid FROM r)`;
 
 // Effective write/DDL privileges outside insight (direct, via PUBLIC or any
